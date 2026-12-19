@@ -32,13 +32,13 @@ export interface SnapData {
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export function packInput(i: Input): [number, number, number, number, number] {
-  const b = (i.fire ? 1 : 0) | (i.dash ? 2 : 0) | (i.special ? 4 : 0);
+  const b = (i.fire ? 1 : 0) | (i.dash ? 2 : 0) | (i.special ? 4 : 0) | (i.jump ? 8 : 0) | (i.slide ? 16 : 0);
   return [r2(i.mx), r2(i.mz), r2(i.aim), b, r2(i.pitch)];
 }
 export function unpackInput(a: [number, number, number, number, number]): Input {
   const n = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
-  const b = n(a[3], 0, 7);
-  return { mx: n(a[0], -1, 1), mz: n(a[1], -1, 1), aim: n(a[2], -10, 10), pitch: a[4] === undefined ? 0.2 : n(a[4], -0.3, 0.9), fire: !!(b & 1), dash: !!(b & 2), special: !!(b & 4) };
+  const b = n(a[3], 0, 31);
+  return { mx: n(a[0], -1, 1), mz: n(a[1], -1, 1), aim: n(a[2], -10, 10), pitch: a[4] === undefined ? 0.2 : n(a[4], -0.3, 0.9), fire: !!(b & 1), dash: !!(b & 2), special: !!(b & 4), jump: !!(b & 8), slide: !!(b & 16) };
 }
 
 export function roster(g: Game): RosterEntry[] {
@@ -48,9 +48,9 @@ export function roster(g: Game): RosterEntry[] {
 export function snapshot(g: Game, events: GameEvent[]): SnapData {
   const r: number[][] = [];
   for (const x of g.robots.values()) {
-    const flags = (x.alive ? 1 : 0) | (x.charging ? 2 : 0) | (g.time < x.overchargeUntil ? 4 : 0) | (g.time < x.regenUntil ? 8 : 0) | (g.hidden(x) ? 16 : 0);
+    const flags = (x.alive ? 1 : 0) | (x.charging ? 2 : 0) | (g.time < x.overchargeUntil ? 4 : 0) | (g.time < x.regenUntil ? 8 : 0) | (g.hidden(x) ? 16 : 0) | (x.slideTime > 0 ? 32 : 0);
     r.push([x.id, r2(x.x), r2(x.z), r2(x.aim), Math.ceil(x.hp), flags, r2(x.charge), Math.ceil(x.shield), x.ammo, x.kills, x.deaths,
-      r2(x.specialCd), r2(x.dashCd), r2(x.vx), r2(x.vz), r2(Math.max(0, x.respawnAt - g.time)), x.freeCharges, x.maxHp, r2(x.pitch)]);
+      r2(x.specialCd), r2(x.dashCd), r2(x.vx), r2(x.vz), r2(Math.max(0, x.respawnAt - g.time)), x.freeCharges, x.maxHp, r2(x.pitch), r2(x.y)]);
   }
   return {
     tm: r2(g.time),
@@ -85,6 +85,8 @@ export function applySnapshot(g: Game, s: SnapData) {
     x.specialCd = a[11]; x.dashCd = a[12]; x.vx = a[13]; x.vz = a[14]; x.respawnAt = g.time + a[15]; x.freeCharges = a[16];
     x.maxHp = a[17];
     if (a[18] !== undefined) x.pitch = a[18];
+    x.y = a[19] ?? 0;
+    x.slideTime = fl & 32 ? 0.1 : 0;
   }
   g.orbs = s.o.map((o) => ({ id: o[0], x: o[1], y: o[2], z: o[3], big: !!o[4], team: o[5], owner: 0, vx: 0, vy: 0, vz: 0, dmg: 0 }));
   s.p.forEach((v, i) => { if (g.pickups[i]) g.pickups[i].active = !!v; });

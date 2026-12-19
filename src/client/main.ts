@@ -247,7 +247,12 @@ function handleEvents(events: GameEvent[]) {
       case 'throw': if (e.a === meId) sfx.throw(e.s === 'big'); break;
       case 'hit':
         if (e.a === meId || e.b === meId) sfx.hit(e.a === meId);
-        if (e.a === meId) { const hm = $('hitmark'); hm.classList.add('on'); setTimeout(() => hm.classList.remove('on'), 120); }
+        if (e.a === meId) {
+          const hm = $('hitmark'), tag = e.s ?? '';
+          hm.textContent = tag.includes('head') ? 'HEADSHOT' : tag.includes('air') ? 'AIR HIT' : '✕';
+          hm.classList.toggle('big', tag.includes('head') || tag.includes('air'));
+          hm.classList.add('on'); clearTimeout(hmTimer); hmTimer = window.setTimeout(() => hm.classList.remove('on'), tag.length > 3 ? 600 : 140);
+        }
         break;
       case 'kill':
         if (e.a === meId) { sfx.kill(); const me = game.robots.get(meId); flash(me && me.streak >= 3 ? `${me.streak} streak!` : 'Knockout!', 900); }
@@ -263,6 +268,7 @@ function handleEvents(events: GameEvent[]) {
 }
 
 let flashTimer = 0;
+let hmTimer = 0;
 function flash(text: string, ms: number) {
   const el = $('center-msg');
   el.textContent = text;

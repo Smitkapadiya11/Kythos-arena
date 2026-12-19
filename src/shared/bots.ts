@@ -69,7 +69,7 @@ export class BotBrain {
   think(g: Game, me: Robot, dt: number): Input {
     const p = DIFF[this.diff];
     const out = this.out;
-    out.dash = false;
+    out.dash = false; out.jump = false; out.slide = false;
     out.special = false;
     if (!me.alive) { out.fire = false; this.holding = false; return out; }
 
@@ -99,7 +99,12 @@ export class BotBrain {
           let px = -o.vz / sp, pz = o.vx / sp;
           if (px * cx + pz * cz > 0) { px = -px; pz = -pz; }
           this.dodgeX = px; this.dodgeZ = pz; this.dodgeTimer = 0.35;
-          if (tc < 0.25 && me.dashCd <= 0 && Math.random() < p.dodge * 0.5) out.dash = true;
+          if (tc < 0.3) {
+            const roll = Math.random();
+            if (o.y > 1.1 && me.slideCd <= 0 && roll < p.dodge * 0.35) out.slide = true; // duck under
+            else if (o.y < 0.9 && roll < p.dodge * 0.35) out.jump = true; // hop over a low throw
+            else if (me.dashCd <= 0 && roll < p.dodge * 0.6) out.dash = true;
+          }
           break;
         }
       }

@@ -12,9 +12,11 @@ export interface Input {
   fire: boolean; // held = charging, release = throw
   dash: boolean; // edge-triggered by sim (only acts on rising edge)
   special: boolean;
+  jump?: boolean; // rising edge
+  slide?: boolean; // rising edge
 }
 
-export const emptyInput = (): Input => ({ mx: 0, mz: 0, aim: 0, pitch: 0.2, fire: false, dash: false, special: false });
+export const emptyInput = (): Input => ({ mx: 0, mz: 0, aim: 0, pitch: 0.2, fire: false, dash: false, special: false, jump: false, slide: false });
 
 export interface Robot {
   id: number;
@@ -24,10 +26,16 @@ export interface Robot {
   isBot: boolean;
   x: number;
   z: number;
+  y: number; // feet height (jumping / standing on low walls)
+  vy: number;
   vx: number;
   vz: number;
   aim: number;
   pitch: number;
+  slideTime: number;
+  slideCd: number;
+  prevJump: boolean;
+  prevSlide: boolean;
   hp: number;
   maxHp: number;
   alive: boolean;
@@ -107,7 +115,7 @@ export interface FeedItem {
 }
 
 export interface GameEvent {
-  kind: 'throw' | 'hit' | 'kill' | 'pickup' | 'dash' | 'special' | 'splash' | 'erupt';
+  kind: 'throw' | 'hit' | 'kill' | 'pickup' | 'dash' | 'special' | 'splash' | 'erupt' | 'jump' | 'slide';
   x: number;
   z: number;
   a?: number; // actor id

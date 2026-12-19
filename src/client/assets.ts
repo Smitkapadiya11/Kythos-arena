@@ -153,6 +153,9 @@ export interface RobotRig {
   dash: THREE.AnimationAction;
   hit: THREE.AnimationAction;
   death: THREE.AnimationAction;
+  jumpLo: THREE.AnimationAction; jumpUp: THREE.AnimationAction;
+  slideLo: THREE.AnimationAction; slideUp: THREE.AnimationAction;
+  air: number; slideW: number;
   throwT: number; hitT: number; dashT: number; dead: boolean;
 }
 
@@ -182,8 +185,10 @@ export function makeRig(type: RobotId, teamColor: number): RobotRig {
   const dash = once(mixer.clipAction(clip('Dash')));
   const hit = once(mixer.clipAction(clip('Hit')));
   const death = once(mixer.clipAction(clip('Death')));
+  const jumpLo = once(mixer.clipAction(sub(clip('Jump'), true, '_lo'))), jumpUp = once(mixer.clipAction(sub(clip('Jump'), false, '_up')));
+  const slideLo = once(mixer.clipAction(sub(clip('Slide'), true, '_lo'))), slideUp = once(mixer.clipAction(sub(clip('Slide'), false, '_up')));
   mixer.update(Math.random() * 2);
-  return { root, model, teamMat, mixer, lower, upper, charge, throwA, dash, hit, death, throwT: 0, hitT: 0, dashT: 0, dead: false };
+  return { root, model, teamMat, mixer, lower, upper, charge, throwA, dash, hit, death, jumpLo, jumpUp, slideLo, slideUp, air: 0, slideW: 0, throwT: 0, hitT: 0, dashT: 0, dead: false };
 }
 
 function trigger(a: THREE.AnimationAction, speed = 1) {
@@ -202,7 +207,14 @@ export const rigEvents = {
  * Drive the rig: fwd/side are velocity in m/s relative to where the robot faces
  * (side > 0 = moving to its left), windup 0..1 while charging a throw.
  */
-export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, windup: number) {
+export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, windup: number, airborne = false, sliding = false) {
+  // jump / slide fade in fast, out a bit slower
+  const airT = airborne ? 1 : 0, slT = sliding ? 1 : 0;
+  if (airT && r.air < 0.05) { r.jumpLo.reset().play(); r.jumpUp.reset().play(); }
+  if (slT && r.slideW < 0.05) { r.slideLo.reset().play(); r.slideUp.reset().play(); }
+  r.air += (airT - r.air) * Math.min(1, dt * (airT ? 18 : 10));
+  r.slideW += (slT - r.slideW) * Math.min(1, dt * (slT ? 20 : 8));
+  const special = Math.max(r.air, r.slideW);
   const sp = Math.hypot(fwd, side);
   const move = Math.min(1, sp / 1.6);
   const w: Record<Loco, number> = { Idle: 1 - move, Run: 0, Backpedal: 0, StrafeL: 0, StrafeR: 0 };
@@ -221,7 +233,7 @@ export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, wi
   const dead = r.dead ? 1 : 0;
   const upperBusy = Math.max(windup, r.throwT > 0 ? 1 : 0);
   for (const n of LOCO) {
-    const lw = w[n] * (1 - dead);
+    const lw = w[n] * (1 - dead) * (1 - special);
     r.lower[n].setEffectiveWeight(lw);
     r.upper[n].setEffectiveWeight(lw * (1 - upperBusy));
     r.lower[n].timeScale = r.upper[n].timeScale = n === 'Idle' ? 1 : ts;
@@ -237,6 +249,11 @@ export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, wi
   r.dash.setEffectiveWeight(r.dashT > 0 ? Math.min(1, r.dashT / 0.12) * 0.85 * (1 - dead) : 0);
   r.hit.setEffectiveWeight(r.hitT > 0 ? 0.8 * (1 - dead) : 0);
   r.death.setEffectiveWeight(dead);
+  const sw = (1 - dead);
+  r.jumpLo.setEffectiveWeight(r.air * (1 - r.slideW) * sw);
+  r.jumpUp.setEffectiveWeight(r.air * (1 - r.slideW) * (1 - upperBusy) * sw);
+  r.slideLo.setEffectiveWeight(r.slideW * sw);
+  r.slideUp.setEffectiveWeight(r.slideW * (1 - upperBusy) * sw);
   r.mixer.update(dt);
 }
 

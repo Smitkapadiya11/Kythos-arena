@@ -12,6 +12,14 @@ export const SPECIAL_CD = 8;
 export const MATCH_TIME = 300;
 export const GRAVITY = 9;
 export const ORB_HIT_R = 0.5;
+export const JUMP_V = 7.2;
+export const ROBOT_GRAVITY = 22;
+export const SLIDE_TIME = 0.65;
+export const SLIDE_CD = 1.1;
+export const HEAD_MULT = 1.5;
+export const AIR_MULT = 1.25;
+/** Hit box top above the feet: low while sliding. */
+export const bodyTop = (r: { slideTime: number }) => (r.slideTime > 0 ? 1.0 : 2.0);
 
 export const MODE_INFO: Record<ModeId, { name: string; blurb: string; limit: number; size: number }> = {
   tdm: { name: 'Team Deathmatch', blurb: '5 vs 5, first team to 30 kills', limit: 30, size: 10 },
@@ -122,7 +130,7 @@ export class Game {
     }
     const r: Robot = {
       id, name, type, team, isBot, x: 0, z: 0, vx: 0, vz: 0, aim: 0, pitch: 0.2, hp: def.hp, maxHp: def.hp, alive: true,
-      respawnAt: 0, ammo: AMMO_MAX, ammoTimer: 0, charge: 0, charging: false, dashCd: 0, dashTime: 0, specialCd: 2,
+      respawnAt: 0, y: 0, vy: 0, slideTime: 0, slideCd: 0, prevJump: false, prevSlide: false, ammo: AMMO_MAX, ammoTimer: 0, charge: 0, charging: false, dashCd: 0, dashTime: 0, specialCd: 2,
       shield: 0, overchargeUntil: 0, regenUntil: 0, freeCharges: 0, revealUntil: 0, kills: 0, deaths: 0, streak: 0,
       lastHitBy: 0, spawnProtectUntil: 0, prevFire: false, prevDash: false, prevSpecial: false,
     };
@@ -139,10 +147,17 @@ export class Game {
     return a.id !== b.id && a.team !== b.team;
   }
 
-  blocked(x: number, z: number, rad: number) {
+  blocked(x: number, z: number, rad: number, y = 0) {
     if (Math.abs(x) > HALF - rad || Math.abs(z) > HALF - rad) return true;
-    for (const w of this.walls) if (inRect(x, z, w, rad)) return true;
+    for (const w of this.walls) if (w.h > y + 0.05 && inRect(x, z, w, rad)) return true;
     return false;
+  }
+
+  /** Height of the top you'd stand on at (x, z): low walls you are above, else the ground. */
+  floorAt(x: number, z: number, rad: number, y: number) {
+    let f = 0;
+    for (const w of this.walls) if (w.h <= y + 0.05 && w.h > f && inRect(x, z, w, rad * 0.6)) f = w.h;
+    return f;
   }
 
   inZone(x: number, z: number, kind: Zone['kind']): Zone | null {
@@ -175,7 +190,7 @@ export class Game {
       const score = minD + Math.random() * 3;
       if (score > best.score) best = { x, z, score };
     }
-    r.x = best.x; r.z = best.z; r.vx = 0; r.vz = 0;
+    r.x = best.x; r.z = best.z; r.vx = 0; r.vz = 0; r.y = 0; r.vy = 0; r.slideTime = 0;
     r.hp = r.maxHp; r.alive = true; r.ammo = AMMO_MAX; r.charge = 0; r.charging = false;
     r.shield = 0; r.overchargeUntil = 0; r.regenUntil = 0; r.freeCharges = 0; r.lastHitBy = 0;
     r.spawnProtectUntil = this.time + 2.5;
@@ -226,11 +241,34 @@ export class Game {
     let mx = input.mx, mz = input.mz;
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
-    let speed = def.speed * (r.charging ? 0.7 : 1);
+    const speed = def.speed * (r.charging ? 0.75 : 1);
     const tx = mx * speed, tz = mz * speed;
+    const floor = this.floorAt(r.x, r.z, def.radius, r.y);
+    const grounded = r.y <= floor + 0.01;
     const ice = this.inZone(r.x, r.z, 'ice');
-    const grip = ice ? 1.6 : 14;
-    if (r.dashTime > 0) {
+    const grip = !grounded ? 2.5 : ice ? 1.6 : 14;
+    r.slideCd = Math.max(0, r.slideCd - dt);
+    // Jump (rising edge)
+    if (input.jump && !r.prevJump && grounded && r.slideTime <= 0) {
+      r.vy = JUMP_V;
+      this.emit({ kind: 'jump', x: r.x, z: r.z, a: r.id });
+    }
+    // Slide (rising edge): burst forward low to the ground, throws pass over you
+    if (input.slide && !r.prevSlide && grounded && r.slideCd <= 0 && r.dashTime <= 0) {
+      const dl = Math.hypot(mx, mz);
+      const ax = dl > 0.2 ? mx / dl : Math.cos(r.aim), az = dl > 0.2 ? mz / dl : Math.sin(r.aim);
+      const sp = Math.max(def.speed * 1.55, Math.hypot(r.vx, r.vz));
+      r.vx = ax * sp; r.vz = az * sp; r.slideTime = SLIDE_TIME; r.slideCd = SLIDE_CD;
+      this.emit({ kind: 'slide', x: r.x, z: r.z, a: r.id });
+    }
+    // Vertical
+    r.vy -= ROBOT_GRAVITY * dt;
+    r.y += r.vy * dt;
+    if (r.y <= floor) { r.y = floor; r.vy = Math.max(0, r.vy); }
+    if (r.slideTime > 0) {
+      r.slideTime -= dt;
+      const k = Math.exp(-1.6 * dt); r.vx *= k; r.vz *= k; // friction
+    } else if (r.dashTime > 0) {
       r.dashTime -= dt;
     } else {
       const k = Math.min(1, grip * dt);
@@ -265,15 +303,15 @@ export class Game {
     } else {
       r.charging = false; r.charge = 0;
     }
-    r.prevFire = input.fire; r.prevDash = input.dash; r.prevSpecial = input.special;
+    r.prevFire = input.fire; r.prevDash = input.dash; r.prevSpecial = input.special; r.prevJump = !!input.jump; r.prevSlide = !!input.slide;
   }
 
   moveRobot(r: Robot, dx: number, dz: number, rad: number) {
-    // Axis-separated movement with wall push-out
+    // Axis-separated movement with wall push-out (walls lower than your feet don't block)
     const nx = r.x + dx;
-    if (!this.blocked(nx, r.z, rad)) r.x = nx; else r.vx = 0;
+    if (!this.blocked(nx, r.z, rad, r.y)) r.x = nx; else r.vx = 0;
     const nz = r.z + dz;
-    if (!this.blocked(r.x, nz, rad)) r.z = nz; else r.vz = 0;
+    if (!this.blocked(r.x, nz, rad, r.y)) r.z = nz; else r.vz = 0;
     // If stuck inside a new temp wall, nudge out
     if (this.blocked(r.x, r.z, rad)) {
       for (let a = 0; a < 16; a++) {
@@ -298,7 +336,7 @@ export class Game {
     const cx = Math.cos(ang), cz = Math.sin(ang);
     this.orbs.push({
       id: this.nextOrb++, owner: r.id, team: r.team,
-      x: r.x + cx * (def.radius + 0.3), y: LAUNCH_Y, z: r.z + cz * (def.radius + 0.3),
+      x: r.x + cx * (def.radius + 0.3), y: LAUNCH_Y + r.y, z: r.z + cz * (def.radius + 0.3),
       vx: cx * l.vh, vy: l.vy, vz: cz * l.vh, dmg: p.dmg, big: charge > 0.95 || over,
     });
     r.revealUntil = this.time + 1.5;
@@ -360,12 +398,17 @@ export class Game {
       for (const r of this.robots.values()) {
         if (!r.alive || r.id === o.owner || r.team === o.team) continue;
         const rad = ROBOTS[r.type].radius;
-        if (o.y < 2.2 && Math.hypot(r.x - o.x, r.z - o.z) < rad + ORB_HIT_R) {
+        const rel = o.y - r.y;
+        if (rel > -0.3 && rel < bodyTop(r) + 0.2 && Math.hypot(r.x - o.x, r.z - o.z) < rad + ORB_HIT_R) {
+          const head = r.slideTime <= 0 && rel > 1.5;
+          const air = r.y - this.floorAt(r.x, r.z, rad, r.y) > 0.35;
+          o.dmg *= (head ? HEAD_MULT : 1) * (air ? AIR_MULT : 1);
+          const tag = head ? (air ? 'head air' : 'head') : air ? 'air' : '';
           const owner = this.robots.get(o.owner);
           // small knockback
           const sp = Math.hypot(o.vx, o.vz) || 1;
           r.vx += (o.vx / sp) * 4; r.vz += (o.vz / sp) * 4;
-          this.emit({ kind: 'hit', x: o.x, z: o.z, a: o.owner, b: r.id, s: String(Math.round(o.dmg)) });
+          this.emit({ kind: 'hit', x: o.x, z: o.z, a: o.owner, b: r.id, s: String(Math.round(o.dmg)) + (tag ? ' ' + tag : '') });
           this.damage(r, owner, o.dmg);
           continue outer;
         }

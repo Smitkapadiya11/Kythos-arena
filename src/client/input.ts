@@ -23,6 +23,8 @@ export class Controls {
   fireBtn = false;
   dashBtn = false;
   specialBtn = false;
+  jumpBtn = false;
+  slideBtn = false;
   enabled = false;
   moveKnob: HTMLElement;
   moveBase: HTMLElement;
@@ -94,6 +96,8 @@ export class Controls {
     hold('btn-fire', (v) => (this.fireBtn = v));
     hold('btn-dash', (v) => (this.dashBtn = v));
     hold('btn-special', (v) => (this.specialBtn = v));
+    hold('btn-jump', (v) => (this.jumpBtn = v));
+    hold('btn-slide', (v) => (this.slideBtn = v));
   }
 
   requestLock() {
@@ -182,7 +186,9 @@ export class Controls {
       aim: this.yaw,
       pitch: Math.max(-0.3, Math.min(0.9, this.pitch + 0.42)),
       fire,
-      dash: k.has('Space') || k.has('ShiftLeft') || this.dashBtn,
+      dash: k.has('ShiftLeft') || k.has('ShiftRight') || this.dashBtn,
+      jump: k.has('Space') || this.jumpBtn,
+      slide: k.has('KeyC') || k.has('ControlLeft') || this.slideBtn,
       special: k.has('KeyE') || k.has('KeyQ') || this.mouseSpecial || this.specialBtn,
     };
   }

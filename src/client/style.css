@@ -120,3 +120,13 @@ body.touch .ability.fire, html.coarse .ability.fire { display: flex; width: 92px
   #abilities { align-items: flex-end; }
   #minimap { width: 100px; height: 100px; top: 52px; }
 }
+/* jump / slide buttons only on touch; thumb cluster around THROW */
+#btn-jump, #btn-slide { display: none; }
+body.touch #abilities, html.coarse #abilities { width: 250px; height: 190px; display: block; }
+body.touch #abilities .ability, html.coarse #abilities .ability { position: absolute; width: 60px !important; height: 60px !important; }
+body.touch #btn-fire, html.coarse #btn-fire { right: 0; bottom: 0; width: 92px !important; height: 92px !important; }
+body.touch #btn-jump, html.coarse #btn-jump { display: flex; right: 16px; bottom: 104px; }
+body.touch #btn-slide, html.coarse #btn-slide { display: flex; right: 104px; bottom: 0; }
+body.touch #btn-dash, html.coarse #btn-dash { right: 172px; bottom: 16px; }
+body.touch #btn-special, html.coarse #btn-special { right: 92px; bottom: 82px; }
+#hitmark.big { font-size: 18px; letter-spacing: 2px; top: 42%; color: #ffd04a; }

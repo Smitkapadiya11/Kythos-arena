@@ -23,6 +23,7 @@ interface RobotView {
   deadT: number; // time since death, -1 alive
   windup: number;
   vx: number; vz: number; // smoothed world velocity
+  dy: number;
 }
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -70,6 +71,7 @@ export class Renderer {
   warnMarks: { m: THREE.Mesh; until: number }[] = [];
   clock = 0;
   sun!: THREE.DirectionalLight;
+  freeze = 0; kick = 0;
   aimYaw = 0; aimPitch = 0.3; aimLocked = false;
   camYaw = 0;
   camPitch = -0.18;
@@ -425,7 +427,7 @@ export class Renderer {
     (label.firstChild as HTMLElement).textContent = r.name;
     label.style.setProperty('--c', '#' + color.toString(16).padStart(6, '0'));
     this.labels.appendChild(label);
-    v = { rig, label, hpFill: label.querySelector('.hpbar div') as HTMLDivElement, dx: r.x, dz: r.z, daim: r.aim, type: r.type, team: r.team, deadT: r.alive ? -1 : 9, windup: 0, vx: 0, vz: 0 };
+    v = { rig, label, hpFill: label.querySelector('.hpbar div') as HTMLDivElement, dx: r.x, dz: r.z, daim: r.aim, type: r.type, team: r.team, deadT: r.alive ? -1 : 9, windup: 0, vx: 0, vz: 0, dy: r.y };
     if (!r.alive) rigEvents.death(rig);
     this.robots.set(r.id, v);
     return v;
@@ -440,7 +442,9 @@ export class Renderer {
           const t = g.robots.get(e.b!);
           this.burst(e.x, 1.3, e.z, t ? this.teamColor(t) : 0xffffff, 14, 6);
           const v = this.robots.get(e.b!); if (v) rigEvents.hit(v.rig);
-          if (e.b === this.meId) this.shake = 0.3;
+          const heavy = Number((e.s ?? '').split(' ')[0]) >= 45 || (e.s ?? '').includes('head');
+          if (e.b === this.meId) { this.shake = heavy ? 0.45 : 0.3; this.freeze = heavy ? 0.09 : 0.05; }
+          if (e.a === this.meId) { this.freeze = heavy ? 0.08 : 0.04; this.kick = heavy ? 1 : 0.5; }
           break;
         }
         case 'kill': {
@@ -474,14 +478,14 @@ export class Renderer {
     }
   }
 
-  animate(v: RobotView, r: Robot, dt: number) {
+  animate(v: RobotView, r: Robot, dt: number, g: Game) {
     v.windup += ((r.charging && r.alive ? 1 : 0) - v.windup) * Math.min(1, dt * 12);
     if (v.deadT >= 0) v.deadT += dt;
     // velocity relative to facing: forward = (cos aim, sin aim), left = (sin aim, -cos aim)
     const ca = Math.cos(v.daim), sa = Math.sin(v.daim);
     const fwd = v.vx * ca + v.vz * sa;
     const left = v.vx * sa - v.vz * ca;
-    updateRig(v.rig, dt, fwd, left, v.windup);
+    updateRig(v.rig, dt, fwd, left, v.windup, r.y - g.floorAt(r.x, r.z, 0.6, r.y) > 0.25, r.slideTime > 0);
   }
 
   /**
@@ -505,7 +509,7 @@ export class Renderer {
       if (disc < 0 || a < 1e-6) continue;
       const t = (-b - Math.sqrt(disc)) / (2 * a);
       const y = o.y + dir.y * t;
-      if (t > 0 && t < best && y > 0 && y < 2.3) { best = t; locked = true; target = v; }
+      if (t > 0 && t < best && y > v.dy && y < v.dy + 2.3) { best = t; locked = true; target = v; }
     }
     const wd = this.rayWalls(o, dir, best);
     if (wd < best) { best = wd; locked = false; target = null; }
@@ -535,7 +539,10 @@ export class Renderer {
     this.aimLocked = locked;
   }
 
-  render(g: Game, dt: number, yaw: number, pitch: number) {
+  render(g: Game, dtReal: number, yaw: number, pitch: number) {
+    // hit-stop: visuals nearly freeze for a few frames on a solid hit (the sim keeps running)
+    this.freeze = Math.max(0, this.freeze - dtReal);
+    const dt = this.freeze > 0 ? dtReal * 0.06 : dtReal;
     this.clock += dt;
     const me = g.robots.get(this.meId);
     this.myTeam = me ? me.team : -1;
@@ -562,9 +569,11 @@ export class Renderer {
       v.rig.root.visible = show;
       v.label.style.display = show && r.alive && r.id !== this.meId ? '' : 'none';
       if (!show) continue;
-      v.rig.root.position.set(v.dx, 0, v.dz);
+      v.rig.root.position.x = v.dx; v.rig.root.position.z = v.dz;
       v.rig.root.rotation.y = Math.PI / 2 - v.daim;
-      this.animate(v, r, dt);
+      v.dy += (r.y - v.dy) * Math.min(1, dt * 25);
+      v.rig.root.position.y = v.dy;
+      this.animate(v, r, dt, g);
       v.rig.teamMat.emissiveIntensity = (g.time < r.overchargeUntil ? 3.5 : 1.6) + (r.shield > 0 ? Math.sin(this.clock * 8) * 0.6 : 0);
       v.hpFill.style.width = `${Math.max(0, (r.hp / r.maxHp) * 100)}%`;
       v.label.classList.toggle('over', g.time < r.overchargeUntil);
@@ -659,7 +668,7 @@ export class Renderer {
       let lx = sx, lz = sz, landed = false;
       for (let i = 0; i < 48; i++) {
         const t = i * 0.06;
-        let x = sx + ca * l.vh * t, z = sz + sa * l.vh * t, y = LAUNCH_Y + l.vy * t - 0.5 * GRAVITY * t * t;
+        let x = sx + ca * l.vh * t, z = sz + sa * l.vh * t, y = LAUNCH_Y + me.y + l.vy * t - 0.5 * GRAVITY * t * t;
         if (!landed && (y <= 0 || g.walls.some((w) => y < w.h && inRect(x, z, w, 0.15)))) landed = true;
         if (landed) { x = lx; z = lz; y = Math.max(0.05, Math.min(y, 0.05)); } else { lx = x; lz = z; }
         pos.setXYZ(i, x, Math.max(0.05, y), z);
@@ -675,7 +684,7 @@ export class Renderer {
     } else { this.arc.visible = false; this.landRing.visible = false; }
 
     // Third-person camera
-    if (mv) this.camTarget.lerp(new THREE.Vector3(mv.dx, 1.75, mv.dz), 1 - Math.exp(-dt * 20));
+    if (mv) this.camTarget.lerp(new THREE.Vector3(mv.dx, 1.75 + mv.dy * 0.7, mv.dz), 1 - Math.exp(-dt * 20));
     this.camYaw = yaw; this.camPitch = pitch;
     const cp = Math.cos(pitch);
     const fwd = new THREE.Vector3(Math.cos(yaw) * cp, Math.sin(pitch), Math.sin(yaw) * cp);
@@ -693,6 +702,9 @@ export class Renderer {
     this.shake = Math.max(0, this.shake - dt);
     camPos.x += (Math.random() - 0.5) * this.shake * 0.4;
     camPos.y += (Math.random() - 0.5) * this.shake * 0.4;
+    this.kick = Math.max(0, this.kick - dtReal * 5);
+    const fov0 = innerWidth < innerHeight ? 80 : 66;
+    if (Math.abs(this.camera.fov - (fov0 - this.kick * 4)) > 0.01) { this.camera.fov = fov0 - this.kick * 4; this.camera.updateProjectionMatrix(); }
     this.camera.position.copy(camPos);
     this.camera.lookAt(pivot.clone().addScaledVector(fwd, 12));
     this.computeAim(g, me, mv);
