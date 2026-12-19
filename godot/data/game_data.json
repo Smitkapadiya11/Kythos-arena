@@ -1,0 +1,994 @@
+{
+ "maps": {
+  "rustyard": {
+   "id": "rustyard",
+   "name": "Rustyard Foundry",
+   "blurb": "Junkyard factory at dusk",
+   "twist": "Conveyor belts push you sideways",
+   "ground": 7033922,
+   "groundAlt": 5916214,
+   "fog": 3811874,
+   "sky": 14255690,
+   "light": 16760970,
+   "ambient": 8018506,
+   "wallColor": 8153690,
+   "lowColor": 10511418,
+   "accent": 16751162,
+   "walls": [
+    {
+     "x": -8,
+     "z": 8,
+     "w": 3,
+     "d": 3,
+     "h": 2.6,
+     "kind": "crate"
+    },
+    {
+     "x": 8,
+     "z": -8,
+     "w": 3,
+     "d": 3,
+     "h": 2.6,
+     "kind": "crate"
+    },
+    {
+     "x": -20,
+     "z": 0,
+     "w": 2,
+     "d": 10,
+     "h": 3,
+     "kind": "scrap"
+    },
+    {
+     "x": 20,
+     "z": 0,
+     "w": 2,
+     "d": 10,
+     "h": 3,
+     "kind": "scrap"
+    },
+    {
+     "x": -12,
+     "z": -10,
+     "w": 6,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 12,
+     "z": 10,
+     "w": 6,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -4,
+     "z": 20,
+     "w": 8,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 4,
+     "z": -20,
+     "w": 8,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -22,
+     "z": 20,
+     "w": 4,
+     "d": 4,
+     "h": 3,
+     "kind": "crate"
+    },
+    {
+     "x": 22,
+     "z": -20,
+     "w": 4,
+     "d": 4,
+     "h": 3,
+     "kind": "crate"
+    },
+    {
+     "x": -6,
+     "z": -2,
+     "w": 1.2,
+     "d": 5,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 6,
+     "z": 2,
+     "w": 1.2,
+     "d": 5,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -14,
+     "z": 4,
+     "w": 2.5,
+     "d": 2.5,
+     "h": 2.4,
+     "kind": "barrel"
+    },
+    {
+     "x": 14,
+     "z": -4,
+     "w": 2.5,
+     "d": 2.5,
+     "h": 2.4,
+     "kind": "barrel"
+    }
+   ],
+   "zones": [
+    {
+     "kind": "conveyor",
+     "x": 0,
+     "z": 12,
+     "w": 20,
+     "d": 3,
+     "px": 4,
+     "pz": 0
+    },
+    {
+     "kind": "conveyor",
+     "x": 0,
+     "z": -12,
+     "w": 20,
+     "d": 3,
+     "px": -4,
+     "pz": 0
+    }
+   ],
+   "pickups": [
+    {
+     "kind": "overcharge",
+     "x": 0,
+     "z": 0
+    },
+    {
+     "kind": "repair",
+     "x": -14,
+     "z": 16
+    },
+    {
+     "kind": "repair",
+     "x": 14,
+     "z": -16
+    },
+    {
+     "kind": "shield",
+     "x": 16,
+     "z": 14
+    },
+    {
+     "kind": "shield",
+     "x": -16,
+     "z": -14
+    }
+   ]
+  },
+  "frostbyte": {
+   "id": "frostbyte",
+   "name": "Frostbyte Glacier",
+   "blurb": "Ice field with crystal pillars",
+   "twist": "Ice patches make you slide",
+   "ground": 14674676,
+   "groundAlt": 12900586,
+   "fog": 12375278,
+   "sky": 10274544,
+   "light": 15398143,
+   "ambient": 9087180,
+   "wallColor": 10147058,
+   "lowColor": 14085882,
+   "accent": 5951743,
+   "walls": [
+    {
+     "x": -10,
+     "z": 10,
+     "w": 2,
+     "d": 2,
+     "h": 3.5,
+     "kind": "crystal"
+    },
+    {
+     "x": 10,
+     "z": -10,
+     "w": 2,
+     "d": 2,
+     "h": 3.5,
+     "kind": "crystal"
+    },
+    {
+     "x": -18,
+     "z": -6,
+     "w": 2,
+     "d": 2,
+     "h": 3.5,
+     "kind": "crystal"
+    },
+    {
+     "x": 18,
+     "z": 6,
+     "w": 2,
+     "d": 2,
+     "h": 3.5,
+     "kind": "crystal"
+    },
+    {
+     "x": -6,
+     "z": -14,
+     "w": 10,
+     "d": 1.4,
+     "h": 2.5,
+     "kind": "icewall"
+    },
+    {
+     "x": 6,
+     "z": 14,
+     "w": 10,
+     "d": 1.4,
+     "h": 2.5,
+     "kind": "icewall"
+    },
+    {
+     "x": -22,
+     "z": 14,
+     "w": 1.4,
+     "d": 10,
+     "h": 2.5,
+     "kind": "icewall"
+    },
+    {
+     "x": 22,
+     "z": -14,
+     "w": 1.4,
+     "d": 10,
+     "h": 2.5,
+     "kind": "icewall"
+    },
+    {
+     "x": -4,
+     "z": 4,
+     "w": 4,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 4,
+     "z": -4,
+     "w": 4,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -14,
+     "z": 22,
+     "w": 6,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 14,
+     "z": -22,
+     "w": 6,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    }
+   ],
+   "zones": [
+    {
+     "kind": "ice",
+     "x": 0,
+     "z": 0,
+     "w": 14,
+     "d": 14
+    },
+    {
+     "kind": "ice",
+     "x": -16,
+     "z": 6,
+     "w": 8,
+     "d": 10
+    },
+    {
+     "kind": "ice",
+     "x": 16,
+     "z": -6,
+     "w": 8,
+     "d": 10
+    }
+   ],
+   "pickups": [
+    {
+     "kind": "overcharge",
+     "x": 0,
+     "z": 0
+    },
+    {
+     "kind": "repair",
+     "x": -14,
+     "z": 16
+    },
+    {
+     "kind": "repair",
+     "x": 14,
+     "z": -16
+    },
+    {
+     "kind": "shield",
+     "x": 16,
+     "z": 14
+    },
+    {
+     "kind": "shield",
+     "x": -16,
+     "z": -14
+    }
+   ]
+  },
+  "neon": {
+   "id": "neon",
+   "name": "Neon Rooftops",
+   "blurb": "Night city rooftop under neon signs",
+   "twist": "Low walls everywhere, arc your throws",
+   "ground": 2763322,
+   "groundAlt": 2302778,
+   "fog": 1314858,
+   "sky": 1708080,
+   "light": 11575551,
+   "ambient": 4864634,
+   "wallColor": 3816026,
+   "lowColor": 5917322,
+   "accent": 16726736,
+   "walls": [
+    {
+     "x": -6,
+     "z": 6,
+     "w": 4,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 6,
+     "z": -6,
+     "w": 4,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -6,
+     "z": -6,
+     "w": 1.2,
+     "d": 4,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 6,
+     "z": 6,
+     "w": 1.2,
+     "d": 4,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -14,
+     "z": 0,
+     "w": 1.2,
+     "d": 8,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 14,
+     "z": 0,
+     "w": 1.2,
+     "d": 8,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -14,
+     "z": 14,
+     "w": 5,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 14,
+     "z": -14,
+     "w": 5,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -22,
+     "z": 6,
+     "w": 3,
+     "d": 3,
+     "h": 2.6,
+     "kind": "vent"
+    },
+    {
+     "x": 22,
+     "z": -6,
+     "w": 3,
+     "d": 3,
+     "h": 2.6,
+     "kind": "vent"
+    },
+    {
+     "x": -4,
+     "z": 18,
+     "w": 3,
+     "d": 3,
+     "h": 2.6,
+     "kind": "vent"
+    },
+    {
+     "x": 4,
+     "z": -18,
+     "w": 3,
+     "d": 3,
+     "h": 2.6,
+     "kind": "vent"
+    },
+    {
+     "x": -22,
+     "z": -16,
+     "w": 6,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 22,
+     "z": 16,
+     "w": 6,
+     "d": 1.2,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -10,
+     "z": -20,
+     "w": 1.2,
+     "d": 6,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 10,
+     "z": 20,
+     "w": 1.2,
+     "d": 6,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 0,
+     "z": 10,
+     "w": 2,
+     "d": 2,
+     "h": 2.6,
+     "kind": "ac"
+    },
+    {
+     "x": 0,
+     "z": -10,
+     "w": 2,
+     "d": 2,
+     "h": 2.6,
+     "kind": "ac"
+    }
+   ],
+   "zones": [],
+   "pickups": [
+    {
+     "kind": "overcharge",
+     "x": 0,
+     "z": 0
+    },
+    {
+     "kind": "repair",
+     "x": -14,
+     "z": 16
+    },
+    {
+     "kind": "repair",
+     "x": 14,
+     "z": -16
+    },
+    {
+     "kind": "shield",
+     "x": 16,
+     "z": 14
+    },
+    {
+     "kind": "shield",
+     "x": -16,
+     "z": -14
+    }
+   ]
+  },
+  "ruins": {
+   "id": "ruins",
+   "name": "Overgrown Ruins",
+   "blurb": "Jungle temple swallowed by vines",
+   "twist": "Bushes hide you until you throw",
+   "ground": 4876852,
+   "groundAlt": 4086316,
+   "fog": 2771498,
+   "sky": 9093242,
+   "light": 16773312,
+   "ambient": 4876874,
+   "wallColor": 9079402,
+   "lowColor": 8026714,
+   "accent": 10551146,
+   "walls": [
+    {
+     "x": -8,
+     "z": 0,
+     "w": 2,
+     "d": 2,
+     "h": 3,
+     "kind": "pillar"
+    },
+    {
+     "x": 8,
+     "z": 0,
+     "w": 2,
+     "d": 2,
+     "h": 3,
+     "kind": "pillar"
+    },
+    {
+     "x": 0,
+     "z": 8,
+     "w": 2,
+     "d": 2,
+     "h": 3,
+     "kind": "pillar"
+    },
+    {
+     "x": 0,
+     "z": -8,
+     "w": 2,
+     "d": 2,
+     "h": 3,
+     "kind": "pillar"
+    },
+    {
+     "x": -16,
+     "z": 10,
+     "w": 2,
+     "d": 2,
+     "h": 3,
+     "kind": "pillar"
+    },
+    {
+     "x": 16,
+     "z": -10,
+     "w": 2,
+     "d": 2,
+     "h": 3,
+     "kind": "pillar"
+    },
+    {
+     "x": -20,
+     "z": -8,
+     "w": 8,
+     "d": 1.4,
+     "h": 2.6,
+     "kind": "ruinwall"
+    },
+    {
+     "x": 20,
+     "z": 8,
+     "w": 8,
+     "d": 1.4,
+     "h": 2.6,
+     "kind": "ruinwall"
+    },
+    {
+     "x": -6,
+     "z": -16,
+     "w": 1.4,
+     "d": 6,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 6,
+     "z": 16,
+     "w": 1.4,
+     "d": 6,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -24,
+     "z": 22,
+     "w": 4,
+     "d": 4,
+     "h": 3,
+     "kind": "pillar"
+    },
+    {
+     "x": 24,
+     "z": -22,
+     "w": 4,
+     "d": 4,
+     "h": 3,
+     "kind": "pillar"
+    }
+   ],
+   "zones": [
+    {
+     "kind": "bush",
+     "x": -12,
+     "z": 0,
+     "w": 4,
+     "d": 6
+    },
+    {
+     "kind": "bush",
+     "x": 12,
+     "z": 0,
+     "w": 4,
+     "d": 6
+    },
+    {
+     "kind": "bush",
+     "x": -4,
+     "z": 14,
+     "w": 6,
+     "d": 3
+    },
+    {
+     "kind": "bush",
+     "x": 4,
+     "z": -14,
+     "w": 6,
+     "d": 3
+    },
+    {
+     "kind": "bush",
+     "x": -22,
+     "z": 8,
+     "w": 4,
+     "d": 4
+    },
+    {
+     "kind": "bush",
+     "x": 22,
+     "z": -8,
+     "w": 4,
+     "d": 4
+    },
+    {
+     "kind": "bush",
+     "x": 8,
+     "z": -6,
+     "w": 3,
+     "d": 3
+    },
+    {
+     "kind": "bush",
+     "x": -8,
+     "z": 6,
+     "w": 3,
+     "d": 3
+    }
+   ],
+   "pickups": [
+    {
+     "kind": "overcharge",
+     "x": 0,
+     "z": 0
+    },
+    {
+     "kind": "repair",
+     "x": -14,
+     "z": 16
+    },
+    {
+     "kind": "repair",
+     "x": 14,
+     "z": -16
+    },
+    {
+     "kind": "shield",
+     "x": 16,
+     "z": 14
+    },
+    {
+     "kind": "shield",
+     "x": -16,
+     "z": -14
+    }
+   ]
+  },
+  "magma": {
+   "id": "magma",
+   "name": "Magma Core",
+   "blurb": "Volcanic chamber with lava channels",
+   "twist": "Lava burns, vents erupt every 20 s",
+   "ground": 3811878,
+   "groundAlt": 3023392,
+   "fog": 2755078,
+   "sky": 4198408,
+   "light": 16751210,
+   "ambient": 6957594,
+   "wallColor": 4864566,
+   "lowColor": 5914678,
+   "accent": 16734746,
+   "walls": [
+    {
+     "x": -10,
+     "z": 6,
+     "w": 3,
+     "d": 3,
+     "h": 3,
+     "kind": "rock"
+    },
+    {
+     "x": 10,
+     "z": -6,
+     "w": 3,
+     "d": 3,
+     "h": 3,
+     "kind": "rock"
+    },
+    {
+     "x": -18,
+     "z": -10,
+     "w": 3,
+     "d": 3,
+     "h": 3,
+     "kind": "rock"
+    },
+    {
+     "x": 18,
+     "z": 10,
+     "w": 3,
+     "d": 3,
+     "h": 3,
+     "kind": "rock"
+    },
+    {
+     "x": -4,
+     "z": -12,
+     "w": 6,
+     "d": 1.4,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 4,
+     "z": 12,
+     "w": 6,
+     "d": 1.4,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -20,
+     "z": 14,
+     "w": 1.4,
+     "d": 6,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": 20,
+     "z": -14,
+     "w": 1.4,
+     "d": 6,
+     "h": 1,
+     "kind": "low"
+    },
+    {
+     "x": -6,
+     "z": 22,
+     "w": 3,
+     "d": 3,
+     "h": 3,
+     "kind": "rock"
+    },
+    {
+     "x": 6,
+     "z": -22,
+     "w": 3,
+     "d": 3,
+     "h": 3,
+     "kind": "rock"
+    }
+   ],
+   "zones": [
+    {
+     "kind": "lava",
+     "x": -12,
+     "z": -2,
+     "w": 4,
+     "d": 8
+    },
+    {
+     "kind": "lava",
+     "x": 12,
+     "z": 2,
+     "w": 4,
+     "d": 8
+    },
+    {
+     "kind": "lava",
+     "x": 4,
+     "z": 6,
+     "w": 6,
+     "d": 3
+    },
+    {
+     "kind": "lava",
+     "x": -4,
+     "z": -6,
+     "w": 6,
+     "d": 3
+    },
+    {
+     "kind": "lava",
+     "x": -22,
+     "z": 0,
+     "w": 6,
+     "d": 3
+    },
+    {
+     "kind": "lava",
+     "x": 22,
+     "z": 0,
+     "w": 6,
+     "d": 3
+    }
+   ],
+   "erupts": [
+    {
+     "x": 0,
+     "z": 0
+    },
+    {
+     "x": -18,
+     "z": 20
+    },
+    {
+     "x": 18,
+     "z": -20
+    }
+   ],
+   "pickups": [
+    {
+     "kind": "overcharge",
+     "x": 0,
+     "z": 0
+    },
+    {
+     "kind": "repair",
+     "x": -14,
+     "z": 16
+    },
+    {
+     "kind": "repair",
+     "x": 14,
+     "z": -16
+    },
+    {
+     "kind": "shield",
+     "x": 16,
+     "z": 14
+    },
+    {
+     "kind": "shield",
+     "x": -16,
+     "z": -14
+    }
+   ]
+  }
+ },
+ "fighters": {
+  "bolt": {
+   "id": "bolt",
+   "name": "Bolt",
+   "blurb": "Street runner, quick hands, balanced",
+   "hp": 100,
+   "speed": 7,
+   "radius": 0.7,
+   "special": "Triple Shot",
+   "color": 16747050
+  },
+  "tanko": {
+   "id": "tanko",
+   "name": "Tank",
+   "blurb": "Big dockworker, slow but very tough",
+   "hp": 140,
+   "speed": 5.6,
+   "radius": 0.9,
+   "special": "Snow Wall",
+   "color": 9083560
+  },
+  "zipp": {
+   "id": "zipp",
+   "name": "Zipp",
+   "blurb": "Sprinter, fastest on the field, fragile",
+   "hp": 75,
+   "speed": 8.6,
+   "radius": 0.55,
+   "special": "Blink",
+   "color": 16769098
+  },
+  "mossbot": {
+   "id": "mossbot",
+   "name": "Moss",
+   "blurb": "Steady brawler who heals himself",
+   "hp": 110,
+   "speed": 6.2,
+   "radius": 0.8,
+   "special": "Regrow",
+   "color": 6989903
+  },
+  "pincer": {
+   "id": "pincer",
+   "name": "Pike",
+   "blurb": "Close-range powerhouse with a shockwave",
+   "hp": 100,
+   "speed": 6.8,
+   "radius": 0.75,
+   "special": "Shockwave",
+   "color": 14700602
+  },
+  "glimmer": {
+   "id": "glimmer",
+   "name": "Nova",
+   "blurb": "Sharpshooter who supercharges throws",
+   "hp": 85,
+   "speed": 7.6,
+   "radius": 0.6,
+   "special": "Overcharge",
+   "color": 12160255
+  }
+ },
+ "modes": {
+  "tdm": {
+   "name": "Team Battle",
+   "blurb": "5 vs 5, first team to 30 knockouts",
+   "limit": 30,
+   "size": 10
+  },
+  "ffa": {
+   "name": "Free-for-All",
+   "blurb": "Everyone vs everyone, first to 15",
+   "limit": 15,
+   "size": 10
+  },
+  "ai": {
+   "name": "Survival",
+   "blurb": "You vs 15 tough bots, first to 20",
+   "limit": 20,
+   "size": 16
+  }
+ }
+}
