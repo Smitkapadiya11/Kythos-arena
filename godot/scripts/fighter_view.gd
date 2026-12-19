@@ -84,7 +84,7 @@ func setup(f_id: int, f_type: String, team_color: Color, show_label: bool, displ
 		label = Label3D.new()
 		label.text = display_name
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.no_depth_test = true
+		label.no_depth_test = false
 		label.fixed_size = true
 		label.pixel_size = 0.0011
 		label.font_size = 26

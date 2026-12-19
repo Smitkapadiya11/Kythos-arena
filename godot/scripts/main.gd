@@ -7,6 +7,7 @@ const INK := Color("0b1020")
 
 var ui: CanvasLayer
 var showcase: Node3D
+var showcase_env: WorldEnvironment
 var preview: FighterView
 var preview_cam: Camera3D
 var match_node: Match
@@ -149,6 +150,7 @@ func _build_showcase() -> void:
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.08
 	we.environment = env
+	showcase_env = we
 	showcase.add_child(we)
 	var key := DirectionalLight3D.new()
 	key.rotation = Vector3(-0.7, 0.6, 0)
@@ -223,6 +225,8 @@ func _process(dt: float) -> void:
 # ---------------- menu ----------------
 func _show_menu() -> void:
 	showcase.visible = true
+	if showcase_env.get_parent() == null:
+		showcase.add_child(showcase_env)
 	preview_cam.current = true
 	_set_preview(Data.fighter)
 	var root := _screen()
@@ -516,6 +520,9 @@ func _start_match() -> void:
 		screen.queue_free()
 		screen = null
 	showcase.visible = false
+	# only one WorldEnvironment may be active, or the menu's navy backdrop replaces the arena sky
+	if showcase_env.get_parent():
+		showcase.remove_child(showcase_env)
 	preview_cam.clear_current()
 	if preview:
 		preview.queue_free()

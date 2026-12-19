@@ -605,6 +605,13 @@ func _render(dt: float, real_dt: float) -> void:
 		v.set_dead(not f.alive)
 		var show: bool = (f.alive or (sim.time - (f.respawn_at - Data.RESPAWN)) < 2.6) and not hidden_from_me
 		v.animate(dt, pos, aim_dir, aiming or v.tree.get("parameters/throw/active"), airborne, f.slide_time > 0.0, f.charging, f.hp / f.max_hp, show)
+		if v.label:
+			# names only for nearby fighters (or the one you're locked on), so they don't pile up
+			var dcam: float = camera.global_position.distance_to(pos) if camera else 0.0
+			var near: bool = dcam < 18.0 or f.id == aim_target
+			v.label.visible = show and near and f.alive
+			if v.hpbar:
+				v.hpbar.visible = show and f.alive and (near or f.hp < f.max_hp) and dcam < 30.0
 	# snowballs
 	var seen := {}
 	for o in sim.orbs:
@@ -763,7 +770,8 @@ func _splat(p: Vector3) -> void:
 	d.global_position = p + Vector3(0, 0.1, 0)
 	d.rotation.y = randf() * TAU
 	decals.append(d)
-	var tw := create_tween()
+	# tween is owned by the decal, so it dies with it if the decal is recycled early
+	var tw := d.create_tween()
 	tw.tween_interval(6.0)
 	tw.tween_property(d, "modulate:a", 0.0, 2.5)
 	tw.tween_callback(func():
@@ -771,7 +779,8 @@ func _splat(p: Vector3) -> void:
 		d.queue_free())
 	while decals.size() > 40:
 		var old: Decal = decals.pop_front()
-		old.queue_free()
+		if is_instance_valid(old):
+			old.queue_free()
 
 func _show_results() -> void:
 	var me: Sim.Fighter = sim.fighters.get(me_id)
