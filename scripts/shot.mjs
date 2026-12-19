@@ -1,0 +1,22 @@
+import { chromium } from 'playwright-core';
+const [,, url, out, mobile] = process.argv;
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox'] });
+const ctx = await browser.newContext(mobile ? { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1280, height: 720 } });
+const page = await ctx.newPage();
+const logs = [];
+page.on('console', m => logs.push(m.type()+': '+m.text()));
+page.on('pageerror', e => logs.push('PAGEERROR: '+e.message));
+const [mode,map]=(process.argv[5]||'ai,random').split(',');
+await page.addInitScript(([mode,map])=>{localStorage.setItem('ss_mode',mode);localStorage.setItem('ss_map',map);},[mode,map]);
+await page.goto(url);
+await page.waitForTimeout(800);
+await page.screenshot({ path: out + '-menu.png' });
+await page.click('#play-bots');
+await page.waitForTimeout(1500);
+if (!mobile) { await page.mouse.move(900, 300); await page.keyboard.down('KeyD'); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up(); await page.keyboard.up('KeyD'); }
+await page.waitForTimeout(4000);
+await page.screenshot({ path: out + '-game.png' });
+const fps = await page.evaluate(() => new Promise(r => { let n=0; const t0=performance.now(); const f=()=>{ n++; if(performance.now()-t0<2000) requestAnimationFrame(f); else r(n/2); }; requestAnimationFrame(f); }));
+console.log('fps', fps);
+console.log(logs.slice(0,20).join('\n'));
+await browser.close();

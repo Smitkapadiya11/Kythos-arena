@@ -1,0 +1,406 @@
+import { lsGet, lsSet } from './storage';
+import { BotBrain } from '../shared/bots';
+import { MAPS, MAP_IDS } from '../shared/maps';
+import { applyRoster, applySnapshot, packInput, type ServerMsg } from '../shared/net';
+import { BOT_NAMES, ROBOTS, ROBOT_IDS } from '../shared/robots';
+import { AMMO_MAX, Game, MODE_INFO, SPECIAL_CD, DASH_CD, TICK } from '../shared/sim';
+import type { Difficulty, GameEvent, Input, MapId, ModeId, Robot, RobotId } from '../shared/types';
+import { sfx, toggleMute, unlockAudio, muted } from './audio';
+import { Controls } from './input';
+import { Renderer } from './render';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ---------- settings ----------
+const store = {
+  get name() { return lsGet('ss_name') || `Pilot${Math.floor(Math.random() * 900 + 100)}`; },
+  set name(v: string) { lsSet('ss_name', v); },
+  get robot() { return (lsGet('ss_robot') as RobotId) || 'bolt'; },
+  set robot(v: RobotId) { lsSet('ss_robot', v); },
+  get mode() { return (lsGet('ss_mode') as ModeId) || 'ai'; },
+  set mode(v: ModeId) { lsSet('ss_mode', v); },
+  get map() { return (lsGet('ss_map') as MapId | 'random') || 'random'; },
+  set map(v: MapId | 'random') { lsSet('ss_map', v); },
+  get diff() { return (lsGet('ss_diff') as Difficulty) || 'normal'; },
+  set diff(v: Difficulty) { lsSet('ss_diff', v); },
+};
+
+const SERVER_URL: string =
+  new URLSearchParams(location.search).get('server') || (import.meta.env.VITE_SERVER_URL as string | undefined) || '';
+
+// ---------- core objects ----------
+const canvas = $<HTMLCanvasElement>('view');
+const renderer = new Renderer(canvas, $('labels'));
+const controls = new Controls(canvas);
+
+let game: Game | null = null;
+let meId = 0;
+let brains = new Map<number, BotBrain>();
+let online: WebSocket | null = null;
+let onlineMode: ModeId = 'ffa';
+let acc = 0;
+let last = performance.now();
+let ended = false;
+let pingMs = 0;
+let lastSnapAt = 0;
+let lastPingSent = 0;
+let showBoard = false;
+let lastHpSeen = 0;
+
+// ---------- menu ----------
+function statBar(v: number, max: number) {
+  return `<i style="width:${Math.round((v / max) * 100)}%"></i>`;
+}
+function hex(n: number) { return '#' + n.toString(16).padStart(6, '0'); }
+
+function buildMenu() {
+  const nameIn = $<HTMLInputElement>('name');
+  nameIn.value = store.name;
+  nameIn.addEventListener('change', () => (store.name = nameIn.value.trim().slice(0, 14) || store.name));
+
+  const robots = $('robots');
+  robots.innerHTML = '';
+  for (const id of ROBOT_IDS) {
+    const r = ROBOTS[id];
+    const b = document.createElement('button');
+    b.className = 'card' + (store.robot === id ? ' sel' : '');
+    b.innerHTML = `<div class="sw" style="background:linear-gradient(135deg, ${hex(r.color)}, #222)"></div>
+      <div class="nm"></div><div class="ds"></div>
+      <div class="st"><span>HP</span>${statBar(r.hp, 140)}<span>Speed</span>${statBar(r.speed, 8.6)}</div>
+      <div class="sp">Special: ${r.special}</div>`;
+    (b.querySelector('.nm') as HTMLElement).textContent = r.name;
+    (b.querySelector('.ds') as HTMLElement).textContent = r.blurb;
+    b.onclick = () => { store.robot = id; sfx.click(); buildMenu(); };
+    robots.appendChild(b);
+  }
+
+  const modes = $('modes');
+  modes.innerHTML = '';
+  for (const id of ['tdm', 'ffa', 'ai'] as ModeId[]) {
+    const m = MODE_INFO[id];
+    const b = document.createElement('button');
+    b.className = 'card' + (store.mode === id ? ' sel' : '');
+    b.innerHTML = `<div class="nm">${m.name}</div><div class="ds">${m.blurb}</div>`;
+    b.onclick = () => { store.mode = id; sfx.click(); buildMenu(); };
+    modes.appendChild(b);
+  }
+
+  const maps = $('maps');
+  maps.innerHTML = '';
+  for (const id of ['random', ...MAP_IDS] as (MapId | 'random')[]) {
+    const b = document.createElement('button');
+    b.className = 'card' + (store.map === id ? ' sel' : '');
+    if (id === 'random') b.innerHTML = `<div class="sw" style="background:repeating-linear-gradient(45deg,#444,#444 8px,#555 8px,#555 16px)"></div><div class="nm">Random</div><div class="ds">Surprise me</div>`;
+    else {
+      const m = MAPS[id];
+      b.innerHTML = `<div class="sw" style="background:linear-gradient(135deg, ${hex(m.sky)}, ${hex(m.ground)} 60%, ${hex(m.accent)})"></div><div class="nm">${m.name}</div><div class="ds">${m.twist}</div>`;
+    }
+    b.onclick = () => { store.map = id; sfx.click(); buildMenu(); };
+    maps.appendChild(b);
+  }
+
+  const diff = $('diff');
+  diff.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('sel', b.dataset.v === store.diff);
+    b.onclick = () => { store.diff = b.dataset.v as Difficulty; sfx.click(); buildMenu(); };
+  });
+  $('diff-row').style.display = store.mode === 'ai' ? 'none' : '';
+
+  const onlineBtn = $<HTMLButtonElement>('play-online');
+  const note = $('online-note');
+  if (store.mode === 'ai') {
+    onlineBtn.disabled = true;
+    note.textContent = 'AI Gauntlet is offline: you against 15 hard bots.';
+  } else if (!SERVER_URL) {
+    onlineBtn.disabled = true;
+    note.textContent = 'Online play turns on once the game server is deployed. Bots fill empty slots.';
+  } else {
+    onlineBtn.disabled = false;
+    note.textContent = 'Online: real players, bots fill empty slots. Map rotates each match.';
+  }
+}
+
+$('play-bots').onclick = () => { unlockAudio(); startOffline(); };
+$('play-online').onclick = () => { unlockAudio(); startOnline(); };
+$('again').onclick = () => { unlockAudio(); online ? hideResults() : startOffline(); };
+$('to-menu').onclick = () => toMenu();
+$('btn-menu').onclick = () => toMenu();
+$('btn-mute').onclick = () => { $('btn-mute').innerHTML = toggleMute() ? '&#128263;' : '&#128266;'; };
+$('btn-mute').innerHTML = muted ? '&#128263;' : '&#128266;';
+$('score').onclick = () => { showBoard = !showBoard; };
+addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); showBoard = true; } });
+addEventListener('keyup', (e) => { if (e.code === 'Tab') showBoard = false; });
+
+function pickMap(): MapId {
+  return store.map === 'random' ? MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)] : store.map;
+}
+
+// ---------- offline ----------
+function startOffline() {
+  closeOnline();
+  store.name = $<HTMLInputElement>('name').value.trim().slice(0, 14) || store.name;
+  const mode = store.mode;
+  game = new Game(mode, pickMap());
+  const me = game.addRobot(store.name, store.robot, false, mode === 'tdm' ? 0 : undefined);
+  meId = me.id;
+  brains = new Map();
+  const total = MODE_INFO[mode].size;
+  const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
+  const diff: Difficulty = mode === 'ai' ? 'hard' : store.diff;
+  for (let i = 1; i < total; i++) {
+    const type = ROBOT_IDS[Math.floor(Math.random() * ROBOT_IDS.length)];
+    const bot = game.addRobot(names[i % names.length], type, true);
+    const brain = new BotBrain(bot.id, diff);
+    if (mode === 'ai' && i % 2 === 0) brain.focusId = meId; // half the gauntlet hunts the player
+    brains.set(bot.id, brain);
+  }
+  beginMatch();
+}
+
+function beginMatch() {
+  if (!game) return;
+  renderer.mode = game.mode;
+  renderer.meId = meId;
+  renderer.buildMap(game);
+  const me = game.robots.get(meId);
+  if (me) { renderer.camX = me.x; renderer.camZ = me.z; lastHpSeen = me.hp; }
+  ended = false;
+  acc = 0;
+  hideResults();
+  $('menu').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  controls.enabled = true;
+  flash(`${MAPS[game.map.id].name}`, 1800);
+}
+
+// ---------- online ----------
+function wsUrl(base: string) {
+  if (base.startsWith('ws')) return base;
+  return base.replace(/^http/, 'ws');
+}
+
+function startOnline() {
+  closeOnline();
+  store.name = $<HTMLInputElement>('name').value.trim().slice(0, 14) || store.name;
+  onlineMode = store.mode === 'tdm' ? 'tdm' : 'ffa';
+  $('online-note').textContent = 'Connecting… (a sleeping free server can take up to a minute to wake)';
+  const ws = new WebSocket(wsUrl(SERVER_URL));
+  online = ws;
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name: store.name, robot: store.robot, mode: onlineMode }));
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data) as ServerMsg;
+    if (m.t === 'welcome') {
+      game = new Game(m.mode, m.map);
+      game.duration = m.duration;
+      applyRoster(game, m.roster);
+      meId = m.you;
+      brains = new Map();
+      beginMatch();
+    } else if (m.t === 'roster' && game) {
+      applyRoster(game, m.roster);
+    } else if (m.t === 's' && game) {
+      applySnapshot(game, m.d);
+      lastSnapAt = performance.now();
+      handleEvents(m.d.e);
+    } else if (m.t === 'pong') {
+      pingMs = Math.round(performance.now() - m.c);
+    }
+  };
+  ws.onclose = () => {
+    if (online !== ws) return;
+    online = null;
+    if (!$('hud').classList.contains('hidden')) flash('Disconnected from server', 3000);
+    setTimeout(() => { if (!online) toMenu(); }, 2500);
+  };
+  ws.onerror = () => { $('online-note').textContent = 'Could not reach the game server.'; };
+}
+
+function closeOnline() {
+  if (online) { const ws = online; online = null; ws.close(); }
+}
+
+function toMenu() {
+  closeOnline();
+  game = null;
+  controls.enabled = false;
+  renderer.clear();
+  $('hud').classList.add('hidden');
+  hideResults();
+  $('scoreboard').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+  buildMenu();
+}
+
+// ---------- events / feedback ----------
+function handleEvents(events: GameEvent[]) {
+  if (!game) return;
+  renderer.handleEvents(events, game);
+  for (const e of events) {
+    switch (e.kind) {
+      case 'throw': if (e.a === meId) sfx.throw(e.s === 'big'); break;
+      case 'hit': if (e.a === meId || e.b === meId) sfx.hit(e.a === meId); break;
+      case 'kill':
+        if (e.a === meId) { sfx.kill(); const me = game.robots.get(meId); flash(me && me.streak >= 3 ? `${me.streak} streak!` : 'Knockout!', 900); }
+        if (e.b === meId) sfx.death();
+        break;
+      case 'pickup': if (e.a === meId) sfx.pickup(); break;
+      case 'dash': if (e.a === meId) sfx.dash(); break;
+      case 'special': if (e.a === meId) sfx.special(); break;
+      case 'splash': break;
+      case 'erupt': if (e.s === 'boom') sfx.erupt(); break;
+    }
+  }
+}
+
+let flashTimer = 0;
+function flash(text: string, ms: number) {
+  const el = $('center-msg');
+  el.textContent = text;
+  clearTimeout(flashTimer);
+  flashTimer = window.setTimeout(() => (el.textContent = ''), ms);
+}
+
+function nearestEnemyAngle(): number | null {
+  if (!game) return null;
+  const me = game.robots.get(meId);
+  if (!me) return null;
+  let best: Robot | null = null, bd = 30;
+  for (const r of game.robots.values()) {
+    if (!r.alive || !game.isEnemy(me, r) || game.hidden(r)) continue;
+    const d = Math.hypot(r.x - me.x, r.z - me.z);
+    if (d < bd) { bd = d; best = r; }
+  }
+  return best ? Math.atan2(best.z - me.z, best.x - me.x) : null;
+}
+
+function screenAim(x: number, y: number): number | null {
+  if (!game) return null;
+  const me = game.robots.get(meId);
+  if (!me) return null;
+  const p = renderer.groundPoint((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  if (!p) return null;
+  const v = renderer.robots.get(meId);
+  const px = v ? v.dx : me.x, pz = v ? v.dz : me.z;
+  return Math.atan2(p.z - pz, p.x - px);
+}
+
+// ---------- HUD ----------
+function fmtTime(s: number) {
+  s = Math.max(0, Math.ceil(s));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+function esc(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+function boardHtml(g: Game) {
+  const row = (r: Robot, i: number) =>
+    `<tr class="${r.id === meId ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}<span class="tag">${ROBOTS[r.type].name}${r.isBot ? ' · bot' : ''}</span></td><td>${r.kills}</td><td>${r.deaths}</td></tr>`;
+  const head = '<tr><th>#</th><th>Robot</th><th>KOs</th><th>Downs</th></tr>';
+  const all = g.standings();
+  if (g.mode === 'tdm') {
+    return [0, 1].map((t) => `<div class="team-h t${t}">${t === 0 ? 'Cyan' : 'Magenta'} team · ${g.teamScore[t]}</div><table class="sb">${head}${all.filter((r) => r.team === t).map(row).join('')}</table>`).join('');
+  }
+  return `<table class="sb">${head}${all.map(row).join('')}</table>`;
+}
+
+let hudTick = 0;
+function updateHud(g: Game) {
+  const me = g.robots.get(meId);
+  $('timer').textContent = fmtTime(g.duration - g.time);
+  if (g.mode === 'tdm') {
+    $('score').innerHTML = `<span class="t0">${g.teamScore[0]}</span><span style="opacity:.5;font-size:12px">/ ${g.limit}</span><span class="t1">${g.teamScore[1]}</span>`;
+  } else {
+    const top = g.standings()[0];
+    $('score').innerHTML = `<span>You ${me?.kills ?? 0}</span><span style="opacity:.5;font-size:12px">lead ${top?.kills ?? 0} / ${g.limit}</span>`;
+  }
+  if (me) {
+    $('hp-fill').style.width = `${(me.hp / me.maxHp) * 100}%`;
+    $('shield-fill').style.width = `${(me.shield / me.maxHp) * 100}%`;
+    $('hp-text').textContent = `${Math.ceil(me.hp)} / ${me.maxHp}${me.shield > 0 ? ` +${Math.ceil(me.shield)}` : ''}`;
+    let pips = '';
+    for (let i = 0; i < AMMO_MAX; i++) pips += `<i class="${i < me.freeCharges ? 'free' : i < me.ammo ? 'on' : ''}"></i>`;
+    $('ammo').innerHTML = pips;
+    const sp = $('btn-special'), da = $('btn-dash');
+    (sp.querySelector('.cd') as HTMLElement).style.height = `${(me.specialCd / SPECIAL_CD) * 100}%`;
+    (da.querySelector('.cd') as HTMLElement).style.height = `${(me.dashCd / DASH_CD) * 100}%`;
+    sp.classList.toggle('ready', me.specialCd <= 0);
+    da.classList.toggle('ready', me.dashCd <= 0);
+    (sp.querySelector('.lbl') as HTMLElement).textContent = ROBOTS[me.type].special.toUpperCase().replace('OVERCHARGE', 'OVER CHARGE');
+    if (!me.alive && !ended) $('center-msg').textContent = `Rebooting in ${Math.max(0, me.respawnAt - g.time).toFixed(1)}s`;
+    else if ($('center-msg').textContent?.startsWith('Rebooting')) $('center-msg').textContent = '';
+    if (me.hp < lastHpSeen - 0.5 && navigator.vibrate) navigator.vibrate(25);
+    lastHpSeen = me.hp;
+  }
+  if (hudTick++ % 6 === 0) {
+    $('feed').innerHTML = g.feed.slice(-5).map((f) => {
+      const col = (t: number) => (g.mode === 'tdm' ? (t === 0 ? '#2ee6ff' : t === 1 ? '#ff3aa8' : '#ccc') : '#fff');
+      return `<div><span style="color:${col(f.kTeam)}">${esc(f.killer)}</span> ✦ <span style="color:${col(f.vTeam)}">${esc(f.victim)}</span>${f.note ? `<b class="note">${esc(f.note)}</b>` : ''}</div>`;
+    }).join('');
+    const sb = $('scoreboard');
+    sb.classList.toggle('hidden', !showBoard);
+    if (showBoard) sb.innerHTML = boardHtml(g);
+    $('ping').textContent = online ? `${pingMs} ms` : '';
+  }
+  $('rotate').classList.toggle('hidden', !(controls.touch && innerWidth < innerHeight));
+}
+
+function showResults(g: Game) {
+  ended = true;
+  controls.enabled = false;
+  const me = g.robots.get(meId);
+  let title = g.winner;
+  if (g.mode === 'tdm' && me) {
+    const won = g.teamScore[me.team] > g.teamScore[1 - me.team];
+    title = g.teamScore[0] === g.teamScore[1] ? 'Draw' : won ? 'Victory!' : 'Defeat';
+  } else if (me && g.standings()[0]?.id === meId) title = 'You win!';
+  $('results-title').textContent = title;
+  $('results-table').innerHTML = boardHtml(g);
+  $('results-note').textContent = online ? 'Next match starts automatically in a few seconds…' : '';
+  $('again').textContent = online ? 'Keep playing' : 'Play again';
+  $('results').classList.remove('hidden');
+}
+function hideResults() {
+  $('results').classList.add('hidden');
+}
+
+// ---------- loop ----------
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.25) dt = 0.25;
+  if (!game) return;
+
+  acc += dt;
+  while (acc >= TICK) {
+    acc -= TICK;
+    const input: Input = controls.enabled && !ended ? controls.read(screenAim, nearestEnemyAngle) : { mx: 0, mz: 0, aim: game.robots.get(meId)?.aim ?? 0, fire: false, dash: false, special: false };
+    if (online) {
+      if (online.readyState === WebSocket.OPEN) {
+        online.send(JSON.stringify({ t: 'in', i: packInput(input) }));
+        if (now - lastPingSent > 2000) { lastPingSent = now; online.send(JSON.stringify({ t: 'ping', c: now })); }
+      }
+    } else if (!game.over) {
+      const inputs = new Map<number, Input>([[meId, input]]);
+      for (const [id, b] of brains) {
+        const r = game.robots.get(id);
+        if (r) inputs.set(id, b.think(game, r, TICK));
+      }
+      game.step(TICK, inputs);
+      handleEvents(game.events);
+    }
+  }
+  if (game.over && !ended) showResults(game);
+  if (online && game.over === false && ended) { ended = false; hideResults(); controls.enabled = true; }
+  void lastSnapAt;
+  renderer.render(game, dt);
+  updateHud(game);
+}
+
+buildMenu();
+requestAnimationFrame(frame);
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}

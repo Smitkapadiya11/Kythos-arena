@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#14102a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>Scrapstorm Arena</title>
+    <meta name="claude:search" content="Scrapstorm Arena is a 3D top-down arena brawler where robot and creature-bots throw charged energy orbs at each other. Pick one of six robots, a mode (team deathmatch, free-for-all or a gauntlet against 15 bots) and one of five themed maps, then play with keyboard and mouse or twin-stick touch controls." />
+    <link rel="stylesheet" href="/src/client/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="labels"></div>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div id="top">
+        <button id="btn-menu" class="iconbtn" aria-label="Leave match">&#9776;</button>
+        <div id="score"></div>
+        <div id="timer">5:00</div>
+        <button id="btn-mute" class="iconbtn" aria-label="Sound">&#128266;</button>
+      </div>
+      <div id="feed"></div>
+      <div id="center-msg"></div>
+      <div id="status">
+        <div class="bar"><div id="hp-fill"></div><div id="shield-fill"></div><span id="hp-text"></span></div>
+        <div id="ammo"></div>
+        <div id="ping"></div>
+      </div>
+      <div id="abilities">
+        <button id="btn-special" class="ability"><span class="lbl">SPECIAL</span><span class="key">E</span><div class="cd"></div></button>
+        <button id="btn-dash" class="ability"><span class="lbl">DASH</span><span class="key">Space</span><div class="cd"></div></button>
+      </div>
+      <div id="stick-move" class="stick"><div></div></div>
+      <div id="stick-aim" class="stick aim"><div></div></div>
+      <div id="help">WASD move · Mouse aim · Hold click to charge, release to throw · Space dash · E special · Tab scores</div>
+    </div>
+
+    <div id="scoreboard" class="panel hidden"></div>
+
+    <!-- Menu -->
+    <div id="menu" class="screen">
+      <div class="menu-inner">
+        <h1>SCRAPSTORM<span>ARENA</span></h1>
+        <div class="row name-row">
+          <label for="name">Name</label>
+          <input id="name" maxlength="14" autocomplete="off" />
+        </div>
+        <h2>Choose your robot</h2>
+        <div id="robots" class="cards"></div>
+        <h2>Mode</h2>
+        <div id="modes" class="cards modes"></div>
+        <h2>Map</h2>
+        <div id="maps" class="cards maps"></div>
+        <div class="row" id="diff-row">
+          <label>Bot skill</label>
+          <div class="seg" id="diff">
+            <button data-v="easy">Easy</button><button data-v="normal">Normal</button><button data-v="hard">Hard</button>
+          </div>
+        </div>
+        <div class="play-row">
+          <button id="play-bots" class="big">Play vs bots</button>
+          <button id="play-online" class="big alt">Play online</button>
+        </div>
+        <p id="online-note" class="note"></p>
+        <p class="note small">Original game. All robots, maps and art are made for Scrapstorm Arena. v0.1 prototype.</p>
+      </div>
+    </div>
+
+    <div id="results" class="screen hidden">
+      <div class="panel results-inner">
+        <h1 id="results-title"></h1>
+        <div id="results-table"></div>
+        <div class="play-row">
+          <button id="again" class="big">Play again</button>
+          <button id="to-menu" class="big alt">Menu</button>
+        </div>
+        <p id="results-note" class="note"></p>
+      </div>
+    </div>
+
+    <div id="rotate" class="hidden">Turn your phone sideways for the best view</div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "Scrapstorm Arena",
+  "short_name": "Scrapstorm",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14102a",
+  "theme_color": "#14102a",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

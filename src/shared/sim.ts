@@ -1,0 +1,457 @@
+import { HALF, MAPS, type MapDef } from './maps';
+import { ROBOTS } from './robots';
+import type { FeedItem, GameEvent, Input, MapId, ModeId, Orb, Pickup, Robot, RobotId, Wall, Zone } from './types';
+
+export const TICK = 1 / 30;
+export const RESPAWN = 3;
+export const AMMO_MAX = 5;
+export const AMMO_REGEN = 0.6;
+export const CHARGE_TIME = 0.8;
+export const DASH_CD = 2.5;
+export const SPECIAL_CD = 8;
+export const MATCH_TIME = 300;
+export const GRAVITY = 9;
+export const ORB_HIT_R = 0.35;
+
+export const MODE_INFO: Record<ModeId, { name: string; blurb: string; limit: number; size: number }> = {
+  tdm: { name: 'Team Deathmatch', blurb: '5 vs 5, first team to 30 kills', limit: 30, size: 10 },
+  ffa: { name: 'Free-for-All', blurb: '10 robots, first to 15 kills', limit: 15, size: 10 },
+  ai: { name: 'AI Gauntlet', blurb: 'You vs 15 hard bots, first to 20 kills', limit: 20, size: 16 },
+};
+
+export function orbParams(charge: number, over: boolean) {
+  const c = Math.max(0, Math.min(1, charge));
+  return { speed: 16 + 12 * c, vy: 3.5 + 2 * c, dmg: (30 + 25 * c) * (over ? 2 : 1) };
+}
+
+export function rnd(a: number, b: number) {
+  return a + Math.random() * (b - a);
+}
+
+export function inRect(x: number, z: number, r: { x: number; z: number; w: number; d: number }, pad = 0) {
+  return Math.abs(x - r.x) <= r.w / 2 + pad && Math.abs(z - r.z) <= r.d / 2 + pad;
+}
+
+/** Segment vs axis-aligned rect test in the x/z plane. */
+export function segHitsRect(x1: number, z1: number, x2: number, z2: number, r: Wall, pad = 0): boolean {
+  const minX = r.x - r.w / 2 - pad, maxX = r.x + r.w / 2 + pad;
+  const minZ = r.z - r.d / 2 - pad, maxZ = r.z + r.d / 2 + pad;
+  let t0 = 0, t1 = 1;
+  const dx = x2 - x1, dz = z2 - z1;
+  const clip = (p: number, q: number) => {
+    if (p === 0) return q >= 0;
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+    else { if (t < t0) return false; if (t < t1) t1 = t; }
+    return true;
+  };
+  return clip(-dx, x1 - minX) && clip(dx, maxX - x1) && clip(-dz, z1 - minZ) && clip(dz, maxZ - z1);
+}
+
+export class Game {
+  mode: ModeId;
+  map: MapDef;
+  time = 0;
+  duration = MATCH_TIME;
+  robots = new Map<number, Robot>();
+  orbs: Orb[] = [];
+  pickups: Pickup[] = [];
+  walls: Wall[];
+  zones: Zone[];
+  feed: FeedItem[] = [];
+  events: GameEvent[] = [];
+  teamScore = [0, 0];
+  over = false;
+  winner = '';
+  nextId = 1;
+  nextOrb = 1;
+  nextErupt = 20;
+  eruptWarned = false;
+
+  constructor(mode: ModeId, mapId: MapId) {
+    this.mode = mode;
+    this.map = MAPS[mapId];
+    this.walls = this.map.walls.map((w) => ({ ...w }));
+    this.zones = this.map.zones.map((z) => ({ ...z }));
+    this.pickups = this.map.pickups.map((p, i) => ({ id: i + 1, kind: p.kind, x: p.x, z: p.z, active: true, respawnAt: 0 }));
+  }
+
+  get limit() {
+    return MODE_INFO[this.mode].limit;
+  }
+
+  teamCount(team: number) {
+    let n = 0;
+    for (const r of this.robots.values()) if (r.team === team) n++;
+    return n;
+  }
+
+  addRobot(name: string, type: RobotId, isBot: boolean, team?: number): Robot {
+    const id = this.nextId++;
+    const def = ROBOTS[type];
+    if (team === undefined) {
+      if (this.mode === 'tdm') team = this.teamCount(0) <= this.teamCount(1) ? 0 : 1;
+      else team = 10 + id;
+    }
+    const r: Robot = {
+      id, name, type, team, isBot, x: 0, z: 0, vx: 0, vz: 0, aim: 0, hp: def.hp, maxHp: def.hp, alive: true,
+      respawnAt: 0, ammo: AMMO_MAX, ammoTimer: 0, charge: 0, charging: false, dashCd: 0, dashTime: 0, specialCd: 2,
+      shield: 0, overchargeUntil: 0, regenUntil: 0, freeCharges: 0, revealUntil: 0, kills: 0, deaths: 0, streak: 0,
+      lastHitBy: 0, spawnProtectUntil: 0, prevFire: false, prevDash: false, prevSpecial: false,
+    };
+    this.robots.set(id, r);
+    this.spawn(r);
+    return r;
+  }
+
+  removeRobot(id: number) {
+    this.robots.delete(id);
+  }
+
+  isEnemy(a: Robot, b: Robot) {
+    return a.id !== b.id && a.team !== b.team;
+  }
+
+  blocked(x: number, z: number, rad: number) {
+    if (Math.abs(x) > HALF - rad || Math.abs(z) > HALF - rad) return true;
+    for (const w of this.walls) if (inRect(x, z, w, rad)) return true;
+    return false;
+  }
+
+  inZone(x: number, z: number, kind: Zone['kind']): Zone | null {
+    for (const zn of this.zones) if (zn.kind === kind && inRect(x, z, zn)) return zn;
+    return null;
+  }
+
+  hidden(r: Robot) {
+    return this.time > r.revealUntil && !!this.inZone(r.x, r.z, 'bush');
+  }
+
+  spawn(r: Robot) {
+    const def = ROBOTS[r.type];
+    let best = { x: 0, z: 0, score: -Infinity };
+    for (let i = 0; i < 30; i++) {
+      let x: number, z: number;
+      if (this.mode === 'tdm') {
+        x = (r.team === 0 ? -1 : 1) * rnd(20, 27);
+        z = rnd(-24, 24);
+      } else {
+        x = rnd(-26, 26);
+        z = rnd(-26, 26);
+      }
+      if (this.blocked(x, z, def.radius + 0.3) || this.inZone(x, z, 'lava')) continue;
+      let minD = 60;
+      for (const o of this.robots.values()) {
+        if (o === r || !o.alive || !this.isEnemy(r, o)) continue;
+        minD = Math.min(minD, Math.hypot(o.x - x, o.z - z));
+      }
+      const score = minD + Math.random() * 3;
+      if (score > best.score) best = { x, z, score };
+    }
+    r.x = best.x; r.z = best.z; r.vx = 0; r.vz = 0;
+    r.hp = r.maxHp; r.alive = true; r.ammo = AMMO_MAX; r.charge = 0; r.charging = false;
+    r.shield = 0; r.overchargeUntil = 0; r.regenUntil = 0; r.freeCharges = 0; r.lastHitBy = 0;
+    r.spawnProtectUntil = this.time + 1.5;
+    r.aim = Math.atan2(-r.z, -r.x);
+  }
+
+  emit(e: GameEvent) {
+    this.events.push(e);
+  }
+
+  step(dt: number, inputs: Map<number, Input>) {
+    if (this.over) return;
+    this.events = [];
+    this.time += dt;
+    // Expire temporary walls
+    this.walls = this.walls.filter((w) => w.expires === undefined || w.expires > this.time);
+
+    for (const r of this.robots.values()) this.updateRobot(r, inputs.get(r.id), dt);
+    this.updateOrbs(dt);
+    this.updatePickups();
+    this.updateHazards(dt);
+    this.feed = this.feed.filter((f) => this.time - f.t < 6);
+    this.checkEnd();
+  }
+
+  updateRobot(r: Robot, inp: Input | undefined, dt: number) {
+    const def = ROBOTS[r.type];
+    if (!r.alive) {
+      if (this.time >= r.respawnAt) this.spawn(r);
+      return;
+    }
+    const input = inp ?? { mx: 0, mz: 0, aim: r.aim, fire: false, dash: false, special: false };
+    r.aim = input.aim;
+    r.dashCd = Math.max(0, r.dashCd - dt);
+    r.specialCd = Math.max(0, r.specialCd - dt);
+
+    // Ammo regen
+    if (r.ammo < AMMO_MAX) {
+      r.ammoTimer += dt;
+      if (r.ammoTimer >= AMMO_REGEN) { r.ammo++; r.ammoTimer = 0; }
+    } else r.ammoTimer = 0;
+
+    // Regen special
+    if (this.time < r.regenUntil) r.hp = Math.min(r.maxHp, r.hp + (35 / 3) * dt);
+
+    // Movement
+    let mx = input.mx, mz = input.mz;
+    const len = Math.hypot(mx, mz);
+    if (len > 1) { mx /= len; mz /= len; }
+    let speed = def.speed * (r.charging ? 0.7 : 1);
+    const tx = mx * speed, tz = mz * speed;
+    const ice = this.inZone(r.x, r.z, 'ice');
+    const grip = ice ? 1.6 : 14;
+    if (r.dashTime > 0) {
+      r.dashTime -= dt;
+    } else {
+      const k = Math.min(1, grip * dt);
+      r.vx += (tx - r.vx) * k;
+      r.vz += (tz - r.vz) * k;
+    }
+    // Dash (rising edge)
+    if (input.dash && !r.prevDash && r.dashCd <= 0) {
+      const dl = Math.hypot(mx, mz);
+      const ax = dl > 0.2 ? mx / dl : Math.cos(r.aim), az = dl > 0.2 ? mz / dl : Math.sin(r.aim);
+      r.vx = ax * 22; r.vz = az * 22; r.dashTime = 0.16; r.dashCd = DASH_CD;
+      this.emit({ kind: 'dash', x: r.x, z: r.z, a: r.id });
+    }
+    let px = 0, pz = 0;
+    const conv = this.inZone(r.x, r.z, 'conveyor');
+    if (conv) { px = conv.px ?? 0; pz = conv.pz ?? 0; }
+    this.moveRobot(r, (r.vx + px) * dt, (r.vz + pz) * dt, def.radius);
+
+    // Special (rising edge)
+    if (input.special && !r.prevSpecial && r.specialCd <= 0) this.useSpecial(r);
+
+    // Throwing: hold to charge, release to throw
+    if (input.fire) {
+      if (r.ammo >= 1) {
+        r.charging = true;
+        r.charge = r.freeCharges > 0 ? 1 : Math.min(1, r.charge + dt / CHARGE_TIME);
+      }
+    } else if (r.prevFire && r.charging) {
+      this.throwOrb(r, r.aim, r.freeCharges > 0 ? 1 : r.charge, true);
+      if (r.freeCharges > 0) r.freeCharges--;
+      r.charging = false; r.charge = 0;
+    } else {
+      r.charging = false; r.charge = 0;
+    }
+    r.prevFire = input.fire; r.prevDash = input.dash; r.prevSpecial = input.special;
+  }
+
+  moveRobot(r: Robot, dx: number, dz: number, rad: number) {
+    // Axis-separated movement with wall push-out
+    const nx = r.x + dx;
+    if (!this.blocked(nx, r.z, rad)) r.x = nx; else r.vx = 0;
+    const nz = r.z + dz;
+    if (!this.blocked(r.x, nz, rad)) r.z = nz; else r.vz = 0;
+    // If stuck inside a new temp wall, nudge out
+    if (this.blocked(r.x, r.z, rad)) {
+      for (let a = 0; a < 16; a++) {
+        const ang = (a / 16) * Math.PI * 2;
+        for (let d = 0.5; d < 4; d += 0.5) {
+          const x = r.x + Math.cos(ang) * d, z = r.z + Math.sin(ang) * d;
+          if (!this.blocked(x, z, rad)) { r.x = x; r.z = z; return; }
+        }
+      }
+    }
+  }
+
+  throwOrb(r: Robot, ang: number, charge: number, useAmmo: boolean) {
+    if (useAmmo) {
+      if (r.ammo < 1) return;
+      r.ammo--;
+    }
+    const over = this.time < r.overchargeUntil;
+    const p = orbParams(charge, over);
+    const def = ROBOTS[r.type];
+    const cx = Math.cos(ang), cz = Math.sin(ang);
+    this.orbs.push({
+      id: this.nextOrb++, owner: r.id, team: r.team,
+      x: r.x + cx * (def.radius + 0.3), y: 1.2, z: r.z + cz * (def.radius + 0.3),
+      vx: cx * p.speed, vy: p.vy, vz: cz * p.speed, dmg: p.dmg, big: charge > 0.95 || over,
+    });
+    r.revealUntil = this.time + 1.5;
+    r.spawnProtectUntil = 0;
+    this.emit({ kind: 'throw', x: r.x, z: r.z, a: r.id, s: charge > 0.95 ? 'big' : '' });
+  }
+
+  useSpecial(r: Robot) {
+    r.specialCd = SPECIAL_CD;
+    const cx = Math.cos(r.aim), cz = Math.sin(r.aim);
+    this.emit({ kind: 'special', x: r.x, z: r.z, a: r.id, s: r.type });
+    switch (r.type) {
+      case 'bolt':
+        for (const off of [-0.2, 0, 0.2]) this.throwOrb(r, r.aim + off, 0.25, false);
+        break;
+      case 'tanko': {
+        const along = Math.abs(cx) > Math.abs(cz);
+        this.walls.push({
+          x: r.x + cx * 2.4, z: r.z + cz * 2.4, w: along ? 1 : 3.4, d: along ? 3.4 : 1, h: 2.2, kind: 'temp',
+          expires: this.time + 6,
+        });
+        break;
+      }
+      case 'zipp': {
+        const def = ROBOTS.zipp;
+        let bx = r.x, bz = r.z;
+        for (let d = 0.5; d <= 7; d += 0.5) {
+          const x = r.x + cx * d, z = r.z + cz * d;
+          if (this.blocked(x, z, def.radius)) break;
+          bx = x; bz = z;
+        }
+        r.x = bx; r.z = bz;
+        break;
+      }
+      case 'mossbot':
+        r.regenUntil = this.time + 3;
+        break;
+      case 'pincer':
+        for (const o of this.robots.values()) {
+          if (!o.alive || !this.isEnemy(r, o)) continue;
+          const dx = o.x - r.x, dz = o.z - r.z, d = Math.hypot(dx, dz);
+          if (d < 6 && d > 0.01) {
+            o.vx = (dx / d) * 16; o.vz = (dz / d) * 16; o.dashTime = 0.2;
+            this.damage(o, r, 25);
+          }
+        }
+        break;
+      case 'glimmer':
+        r.freeCharges = 3;
+        break;
+    }
+  }
+
+  updateOrbs(dt: number) {
+    const keep: Orb[] = [];
+    outer: for (const o of this.orbs) {
+      o.vy -= GRAVITY * dt;
+      o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
+      if (o.y <= 0 || Math.abs(o.x) > HALF || Math.abs(o.z) > HALF) {
+        this.emit({ kind: 'splash', x: o.x, z: o.z, s: o.big ? 'big' : '' });
+        continue;
+      }
+      for (const w of this.walls) {
+        if (o.y < w.h && inRect(o.x, o.z, w, 0.15)) {
+          this.emit({ kind: 'splash', x: o.x, z: o.z, s: o.big ? 'big' : '' });
+          continue outer;
+        }
+      }
+      for (const r of this.robots.values()) {
+        if (!r.alive || r.id === o.owner || r.team === o.team) continue;
+        const rad = ROBOTS[r.type].radius;
+        if (o.y < 2.2 && Math.hypot(r.x - o.x, r.z - o.z) < rad + ORB_HIT_R) {
+          const owner = this.robots.get(o.owner);
+          // small knockback
+          const sp = Math.hypot(o.vx, o.vz) || 1;
+          r.vx += (o.vx / sp) * 4; r.vz += (o.vz / sp) * 4;
+          this.emit({ kind: 'hit', x: o.x, z: o.z, a: o.owner, b: r.id, s: String(Math.round(o.dmg)) });
+          this.damage(r, owner, o.dmg);
+          continue outer;
+        }
+      }
+      keep.push(o);
+    }
+    this.orbs = keep;
+  }
+
+  damage(r: Robot, by: Robot | undefined, amount: number, cause = '') {
+    if (!r.alive || this.time < r.spawnProtectUntil) return;
+    if (r.shield > 0) {
+      const a = Math.min(r.shield, amount);
+      r.shield -= a; amount -= a;
+    }
+    r.hp -= amount;
+    if (by) r.lastHitBy = by.id;
+    if (r.hp <= 0) this.kill(r, by, cause);
+  }
+
+  kill(r: Robot, by: Robot | undefined, cause: string) {
+    r.alive = false; r.hp = 0; r.deaths++; r.streak = 0;
+    r.respawnAt = this.time + RESPAWN;
+    r.charging = false; r.charge = 0;
+    let killer = by;
+    if (!killer && r.lastHitBy) killer = this.robots.get(r.lastHitBy);
+    let note: string | undefined;
+    if (killer && killer.id !== r.id) {
+      killer.kills++; killer.streak++;
+      if (killer.streak === 3) note = 'on a roll';
+      if (killer.streak === 5) note = 'unstoppable';
+      if (this.mode === 'tdm') this.teamScore[killer.team]++;
+    }
+    this.feed.push({
+      t: this.time, killer: killer ? killer.name : cause || 'the arena', victim: r.name,
+      kTeam: killer ? killer.team : -1, vTeam: r.team, note,
+    });
+    this.emit({ kind: 'kill', x: r.x, z: r.z, a: killer?.id, b: r.id });
+  }
+
+  updatePickups() {
+    for (const p of this.pickups) {
+      if (!p.active) {
+        if (this.time >= p.respawnAt) p.active = true;
+        continue;
+      }
+      for (const r of this.robots.values()) {
+        if (!r.alive || Math.hypot(r.x - p.x, r.z - p.z) > 1.3) continue;
+        if (p.kind === 'repair') { if (r.hp >= r.maxHp) continue; r.hp = Math.min(r.maxHp, r.hp + 40); }
+        if (p.kind === 'overcharge') r.overchargeUntil = this.time + 8;
+        if (p.kind === 'shield') r.shield = 50;
+        p.active = false; p.respawnAt = this.time + 15;
+        this.emit({ kind: 'pickup', x: p.x, z: p.z, a: r.id, s: p.kind });
+        break;
+      }
+    }
+  }
+
+  updateHazards(dt: number) {
+    for (const r of this.robots.values()) {
+      if (!r.alive) continue;
+      if (this.inZone(r.x, r.z, 'lava')) {
+        const by = r.lastHitBy ? this.robots.get(r.lastHitBy) : undefined;
+        if (r.shield > 0) r.shield = Math.max(0, r.shield - 20 * dt);
+        else { r.hp -= 20 * dt; if (r.hp <= 0) this.kill(r, by, 'lava'); }
+      }
+    }
+    if (this.map.erupts) {
+      if (!this.eruptWarned && this.time >= this.nextErupt - 1.5) {
+        this.eruptWarned = true;
+        for (const v of this.map.erupts) this.emit({ kind: 'erupt', x: v.x, z: v.z, s: 'warn' });
+      }
+      if (this.time >= this.nextErupt) {
+        this.nextErupt += 20; this.eruptWarned = false;
+        for (const v of this.map.erupts) {
+          this.emit({ kind: 'erupt', x: v.x, z: v.z, s: 'boom' });
+          for (const r of this.robots.values()) {
+            if (r.alive && Math.hypot(r.x - v.x, r.z - v.z) < 3.5) {
+              this.damage(r, r.lastHitBy ? this.robots.get(r.lastHitBy) : undefined, 40, 'a lava vent');
+            }
+          }
+        }
+      }
+    }
+  }
+
+  standings(): Robot[] {
+    return [...this.robots.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+  }
+
+  checkEnd() {
+    let done = this.time >= this.duration;
+    if (this.mode === 'tdm') {
+      if (this.teamScore[0] >= this.limit || this.teamScore[1] >= this.limit) done = true;
+    } else {
+      for (const r of this.robots.values()) if (r.kills >= this.limit) done = true;
+    }
+    if (!done) return;
+    this.over = true;
+    if (this.mode === 'tdm') {
+      const [a, b] = this.teamScore;
+      this.winner = a === b ? 'Draw' : a > b ? 'Cyan team wins' : 'Magenta team wins';
+    } else {
+      const top = this.standings()[0];
+      this.winner = top ? `${top.name} wins` : 'Draw';
+    }
+  }
+}
