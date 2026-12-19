@@ -19,9 +19,35 @@ export const MODE_INFO: Record<ModeId, { name: string; blurb: string; limit: num
   ai: { name: 'AI Gauntlet', blurb: 'You vs 15 hard bots, first to 20 kills', limit: 20, size: 16 },
 };
 
+export const LAUNCH_Y = 1.6;
 export function orbParams(charge: number, over: boolean) {
   const c = Math.max(0, Math.min(1, charge));
-  return { speed: 16 + 12 * c, vy: 3.5 + 2 * c, dmg: (30 + 25 * c) * (over ? 2 : 1) };
+  return { speed: 17 + 11 * c, dmg: (30 + 25 * c) * (over ? 2 : 1) };
+}
+export function clampPitch(p: number) {
+  return Math.max(-0.3, Math.min(0.9, isFinite(p) ? p : 0.2));
+}
+/** Launch velocity split for a throw. */
+export function launch(charge: number, pitch: number) {
+  const { speed } = orbParams(charge, false);
+  const p = clampPitch(pitch);
+  return { vh: speed * Math.cos(p), vy: speed * Math.sin(p) + 1 };
+}
+/** Horizontal distance an orb travels before landing. */
+export function throwRange(charge: number, pitch: number) {
+  const { vh, vy } = launch(charge, pitch);
+  const t = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * LAUNCH_Y)) / GRAVITY;
+  return { range: vh * t, time: t, vh };
+}
+/** Flattest pitch that lands at distance d (or the max-range pitch if out of reach). */
+export function pitchFor(d: number, charge: number) {
+  let best = 0.7, bestErr = Infinity;
+  for (let p = -0.25; p <= 0.85; p += 0.025) {
+    const err = Math.abs(throwRange(charge, p).range - d);
+    if (err < bestErr - 0.01) { bestErr = err; best = p; }
+    if (err < 0.4) return p;
+  }
+  return best;
 }
 
 export function rnd(a: number, b: number) {
@@ -94,7 +120,7 @@ export class Game {
       else team = 10 + id;
     }
     const r: Robot = {
-      id, name, type, team, isBot, x: 0, z: 0, vx: 0, vz: 0, aim: 0, hp: def.hp, maxHp: def.hp, alive: true,
+      id, name, type, team, isBot, x: 0, z: 0, vx: 0, vz: 0, aim: 0, pitch: 0.2, hp: def.hp, maxHp: def.hp, alive: true,
       respawnAt: 0, ammo: AMMO_MAX, ammoTimer: 0, charge: 0, charging: false, dashCd: 0, dashTime: 0, specialCd: 2,
       shield: 0, overchargeUntil: 0, regenUntil: 0, freeCharges: 0, revealUntil: 0, kills: 0, deaths: 0, streak: 0,
       lastHitBy: 0, spawnProtectUntil: 0, prevFire: false, prevDash: false, prevSpecial: false,
@@ -180,8 +206,9 @@ export class Game {
       if (this.time >= r.respawnAt) this.spawn(r);
       return;
     }
-    const input = inp ?? { mx: 0, mz: 0, aim: r.aim, fire: false, dash: false, special: false };
+    const input = inp ?? { mx: 0, mz: 0, aim: r.aim, pitch: r.pitch, fire: false, dash: false, special: false };
     r.aim = input.aim;
+    r.pitch = clampPitch(input.pitch);
     r.dashCd = Math.max(0, r.dashCd - dt);
     r.specialCd = Math.max(0, r.specialCd - dt);
 
@@ -265,12 +292,13 @@ export class Game {
     }
     const over = this.time < r.overchargeUntil;
     const p = orbParams(charge, over);
+    const l = launch(charge, r.pitch);
     const def = ROBOTS[r.type];
     const cx = Math.cos(ang), cz = Math.sin(ang);
     this.orbs.push({
       id: this.nextOrb++, owner: r.id, team: r.team,
-      x: r.x + cx * (def.radius + 0.3), y: 1.2, z: r.z + cz * (def.radius + 0.3),
-      vx: cx * p.speed, vy: p.vy, vz: cz * p.speed, dmg: p.dmg, big: charge > 0.95 || over,
+      x: r.x + cx * (def.radius + 0.3), y: LAUNCH_Y, z: r.z + cz * (def.radius + 0.3),
+      vx: cx * l.vh, vy: l.vy, vz: cz * l.vh, dmg: p.dmg, big: charge > 0.95 || over,
     });
     r.revealUntil = this.time + 1.5;
     r.spawnProtectUntil = 0;

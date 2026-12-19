@@ -191,7 +191,7 @@ wss.on('connection', (ws) => {
       const mode: ModeId = msg.mode === 'tdm' ? 'tdm' : 'ffa';
       const robot: RobotId = ROBOTS[msg.robot] ? msg.robot : 'bolt';
       const name = String(msg.name || 'Player').replace(/[^\w \-]/g, '').slice(0, 14) || 'Player';
-      player = { ws, name, robot, robotId: 0, input: { mx: 0, mz: 0, aim: 0, fire: false, dash: false, special: false }, lastMsg: Date.now(), msgCount: 0, msgWindow: Date.now() };
+      player = { ws, name, robot, robotId: 0, input: { mx: 0, mz: 0, aim: 0, pitch: 0.2, fire: false, dash: false, special: false }, lastMsg: Date.now(), msgCount: 0, msgWindow: Date.now() };
       const room = findRoom(mode);
       playerRoom.set(player, room);
       room.add(player);

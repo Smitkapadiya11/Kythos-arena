@@ -1,36 +1,38 @@
 import type { Input } from '../shared/types';
 
-/** Collects keyboard/mouse and twin-stick touch input into an Input each frame. */
+/**
+ * Third-person controls.
+ * Desktop: click to lock the mouse, mouse looks around, WASD moves relative to the camera,
+ * hold left click to charge, release to throw, right click / E special, Space / Shift dash.
+ * Touch: left thumb = move stick, right half drag = look, FIRE button hold/release, DASH and SPECIAL buttons.
+ */
 export class Controls {
   keys = new Set<string>();
-  mouseX = 0;
-  mouseY = 0;
+  yaw = 0; // camera yaw, same convention as sim aim: 0 = +x, angle toward +z
+  pitch = -0.18; // camera pitch, negative = looking down
   mouseDown = false;
   mouseSpecial = false;
-  hasMouse = false;
   touch = false;
-  // touch sticks
+  locked = false;
+  sens = 0.0024;
+  touchSens = 0.0065;
   moveId: number | null = null;
   moveOx = 0; moveOy = 0; moveDx = 0; moveDy = 0;
-  aimId: number | null = null;
-  aimOx = 0; aimOy = 0; aimDx = 0; aimDy = 0;
-  aimStart = 0;
-  aimActive = false; // dragged far enough to aim
-  tapFire = 0; // frames of auto-aimed quick throw
+  lookId: number | null = null;
+  lookX = 0; lookY = 0;
+  fireBtn = false;
   dashBtn = false;
   specialBtn = false;
-  lastAim = 0;
   enabled = false;
   moveKnob: HTMLElement;
-  aimKnob: HTMLElement;
   moveBase: HTMLElement;
-  aimBase: HTMLElement;
+  onLockChange?: (locked: boolean) => void;
 
   constructor(private el: HTMLElement) {
+    if (matchMedia('(pointer: coarse)').matches) { this.touch = true; document.body.classList.add('touch'); }
     this.moveBase = document.getElementById('stick-move')!;
-    this.aimBase = document.getElementById('stick-aim')!;
     this.moveKnob = this.moveBase.firstElementChild as HTMLElement;
-    this.aimKnob = this.aimBase.firstElementChild as HTMLElement;
+    try { this.sens = Number(localStorage.getItem('ss_sens') || '') || this.sens; } catch { /* ignore */ }
 
     addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
@@ -39,14 +41,25 @@ export class Controls {
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.mouseDown = false; });
-    el.addEventListener('mousemove', (e) => { this.mouseX = e.clientX; this.mouseY = e.clientY; this.hasMouse = true; });
+
     el.addEventListener('mousedown', (e) => {
+      if (!this.enabled || this.touch) return;
+      if (!this.locked) { this.requestLock(); return; }
       if (e.button === 0) this.mouseDown = true;
       if (e.button === 2) this.mouseSpecial = true;
     });
     addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseDown = false;
       if (e.button === 2) this.mouseSpecial = false;
+    });
+    addEventListener('mousemove', (e) => {
+      if (!this.locked || !this.enabled) return;
+      this.look(e.movementX * this.sens, e.movementY * this.sens);
+    });
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === el;
+      if (!this.locked) this.mouseDown = false;
+      this.onLockChange?.(this.locked);
     });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -55,15 +68,46 @@ export class Controls {
     el.addEventListener('touchend', (e) => this.onTouchEnd(e), { passive: false });
     el.addEventListener('touchcancel', (e) => this.onTouchEnd(e), { passive: false });
 
+    // Buttons: holding a button also lets that finger look around (drag while holding FIRE to aim).
     const hold = (id: string, set: (v: boolean) => void) => {
       const b = document.getElementById(id)!;
-      b.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); set(true); }, { passive: false });
-      b.addEventListener('touchend', (e) => { e.preventDefault(); e.stopPropagation(); set(false); }, { passive: false });
+      let tid: number | null = null, lx = 0, ly = 0;
+      b.addEventListener('touchstart', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const t = e.changedTouches[0]; tid = t.identifier; lx = t.clientX; ly = t.clientY;
+        this.touch = true; document.body.classList.add('touch');
+        set(true);
+      }, { passive: false });
+      b.addEventListener('touchmove', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        for (const t of Array.from(e.changedTouches)) if (t.identifier === tid) {
+          this.look((t.clientX - lx) * this.touchSens * 0.8, (t.clientY - ly) * this.touchSens * 0.8);
+          lx = t.clientX; ly = t.clientY;
+        }
+      }, { passive: false });
+      const end = (e: TouchEvent) => { e.preventDefault(); e.stopPropagation(); tid = null; set(false); };
+      b.addEventListener('touchend', end, { passive: false });
+      b.addEventListener('touchcancel', end, { passive: false });
       b.addEventListener('mousedown', (e) => { e.stopPropagation(); set(true); });
       b.addEventListener('mouseup', (e) => { e.stopPropagation(); set(false); });
     };
+    hold('btn-fire', (v) => (this.fireBtn = v));
     hold('btn-dash', (v) => (this.dashBtn = v));
     hold('btn-special', (v) => (this.specialBtn = v));
+  }
+
+  requestLock() {
+    const r = (this.el as HTMLCanvasElement).requestPointerLock?.() as unknown;
+    if (r && typeof (r as Promise<void>).catch === 'function') (r as Promise<void>).catch(() => {});
+  }
+
+  releaseLock() {
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  look(dx: number, dy: number) {
+    this.yaw += dx;
+    this.pitch = Math.max(-0.75, Math.min(0.55, this.pitch - dy));
   }
 
   onTouchStart(e: TouchEvent) {
@@ -72,13 +116,14 @@ export class Controls {
     this.touch = true;
     document.body.classList.add('touch');
     for (const t of Array.from(e.changedTouches)) {
-      if (t.clientX < innerWidth / 2 && this.moveId === null) {
+      if (t.clientX < innerWidth * 0.42 && this.moveId === null) {
         this.moveId = t.identifier; this.moveOx = t.clientX; this.moveOy = t.clientY; this.moveDx = this.moveDy = 0;
-        this.showStick(this.moveBase, t.clientX, t.clientY);
-      } else if (t.clientX >= innerWidth / 2 && this.aimId === null) {
-        this.aimId = t.identifier; this.aimOx = t.clientX; this.aimOy = t.clientY; this.aimDx = this.aimDy = 0;
-        this.aimStart = performance.now(); this.aimActive = false;
-        this.showStick(this.aimBase, t.clientX, t.clientY);
+        this.moveBase.style.display = 'block';
+        this.moveBase.style.left = `${t.clientX}px`;
+        this.moveBase.style.top = `${t.clientY}px`;
+        this.moveKnob.style.transform = 'translate(0,0)';
+      } else if (this.lookId === null) {
+        this.lookId = t.identifier; this.lookX = t.clientX; this.lookY = t.clientY;
       }
     }
   }
@@ -88,12 +133,14 @@ export class Controls {
     e.preventDefault();
     for (const t of Array.from(e.changedTouches)) {
       if (t.identifier === this.moveId) {
-        [this.moveDx, this.moveDy] = clampStick(t.clientX - this.moveOx, t.clientY - this.moveOy);
-        this.moveKnob.style.transform = `translate(${this.moveDx}px, ${this.moveDy}px)`;
-      } else if (t.identifier === this.aimId) {
-        [this.aimDx, this.aimDy] = clampStick(t.clientX - this.aimOx, t.clientY - this.aimOy);
-        if (Math.hypot(this.aimDx, this.aimDy) > 14) this.aimActive = true;
-        this.aimKnob.style.transform = `translate(${this.aimDx}px, ${this.aimDy}px)`;
+        let dx = t.clientX - this.moveOx, dy = t.clientY - this.moveOy;
+        const d = Math.hypot(dx, dy);
+        if (d > 50) { dx = (dx / d) * 50; dy = (dy / d) * 50; }
+        this.moveDx = dx; this.moveDy = dy;
+        this.moveKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      } else if (t.identifier === this.lookId) {
+        this.look((t.clientX - this.lookX) * this.touchSens, (t.clientY - this.lookY) * this.touchSens);
+        this.lookX = t.clientX; this.lookY = t.clientY;
       }
     }
   }
@@ -104,64 +151,39 @@ export class Controls {
       if (t.identifier === this.moveId) {
         this.moveId = null; this.moveDx = this.moveDy = 0;
         this.moveBase.style.display = 'none';
-      } else if (t.identifier === this.aimId) {
-        // A quick tap without dragging = auto-aimed quick throw
-        if (!this.aimActive && performance.now() - this.aimStart < 250) this.tapFire = 2;
-        this.aimId = null; this.aimActive = false; this.aimDx = this.aimDy = 0;
-        this.aimBase.style.display = 'none';
+      } else if (t.identifier === this.lookId) this.lookId = null;
+    }
+  }
+
+  /** Sample the input for one sim tick. `assist` may nudge yaw toward a target (touch aim assist). */
+  read(assist?: (yaw: number) => number | null): Input {
+    let fx = 0, sx = 0; // forward / strafe
+    const k = this.keys;
+    if (k.has('KeyW') || k.has('ArrowUp')) fx += 1;
+    if (k.has('KeyS') || k.has('ArrowDown')) fx -= 1;
+    if (k.has('KeyA') || k.has('ArrowLeft')) sx -= 1;
+    if (k.has('KeyD') || k.has('ArrowRight')) sx += 1;
+    if (this.moveId !== null) { fx = -this.moveDy / 50; sx = this.moveDx / 50; }
+    const fire = this.mouseDown || this.fireBtn;
+    if (this.touch && fire && assist) {
+      const target = assist(this.yaw);
+      if (target !== null) {
+        let d = target - this.yaw;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        this.yaw += d * 0.12;
       }
     }
-  }
-
-  showStick(base: HTMLElement, x: number, y: number) {
-    base.style.display = 'block';
-    base.style.left = `${x}px`;
-    base.style.top = `${y}px`;
-    (base.firstElementChild as HTMLElement).style.transform = 'translate(0,0)';
-  }
-
-  /**
-   * Build the input. `screenAim` maps a screen point to an aim angle; `autoAim` picks an angle to the nearest enemy.
-   * Camera looks down -z, so screen up = world -z and screen right = world +x.
-   */
-  read(screenAim: (x: number, y: number) => number | null, autoAim: () => number | null): Input {
-    let mx = 0, mz = 0;
-    const k = this.keys;
-    if (k.has('KeyW') || k.has('ArrowUp')) mz -= 1;
-    if (k.has('KeyS') || k.has('ArrowDown')) mz += 1;
-    if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
-    if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
-    let fire = this.mouseDown;
-    let aim = this.lastAim;
-
-    if (this.moveId !== null) {
-      mx = this.moveDx / 50; mz = this.moveDy / 50;
-    }
-    if (this.aimId !== null && this.aimActive) {
-      aim = Math.atan2(this.aimDy, this.aimDx);
-      fire = true;
-    } else if (this.tapFire > 0) {
-      const a = autoAim();
-      if (a !== null) aim = a;
-      // first frame holds fire, second releases -> quick throw
-      fire = this.tapFire === 2;
-      this.tapFire--;
-    } else if (this.hasMouse && !this.touch) {
-      const a = screenAim(this.mouseX, this.mouseY);
-      if (a !== null) aim = a;
-    } else if (this.touch && Math.hypot(mx, mz) > 0.3 && this.aimId === null) {
-      aim = Math.atan2(mz, mx);
-    }
-    this.lastAim = aim;
+    const cy = Math.cos(this.yaw), syw = Math.sin(this.yaw);
+    // forward = (cos yaw, sin yaw); right = (-sin yaw, cos yaw)
+    const mx = fx * cy - sx * syw;
+    const mz = fx * syw + sx * cy;
     return {
-      mx, mz, aim, fire,
+      mx, mz,
+      aim: this.yaw,
+      pitch: Math.max(-0.3, Math.min(0.9, this.pitch + 0.42)),
+      fire,
       dash: k.has('Space') || k.has('ShiftLeft') || this.dashBtn,
       special: k.has('KeyE') || k.has('KeyQ') || this.mouseSpecial || this.specialBtn,
     };
   }
-}
-
-function clampStick(dx: number, dy: number): [number, number] {
-  const d = Math.hypot(dx, dy), max = 50;
-  return d > max ? [(dx / d) * max, (dy / d) * max] : [dx, dy];
 }

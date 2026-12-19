@@ -28,7 +28,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 #feed div { background: #0009; padding: 3px 8px; border-radius: 8px; }
 #feed b.note { color: #ffc040; margin-left: 4px; }
 #center-msg { position: absolute; top: 38%; left: 0; right: 0; text-align: center; font-size: 28px; font-weight: 900; text-shadow: 0 2px 8px #000; }
-#status { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: 240px; }
+#status { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); width: 260px; }
 .bar { position: relative; height: 18px; background: #000a; border-radius: 9px; overflow: hidden; }
 #hp-fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #3aff7a, #a0ff3a); width: 100%; transition: width .1s; }
 #shield-fill { position: absolute; inset: 0 auto 0 0; background: #5ab0ffcc; width: 0; }
@@ -56,7 +56,7 @@ body.touch #help, body.touch .ability .key { display: none; }
   .ability { width: 64px; height: 64px; }
   #abilities { bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); }
   #feed { font-size: 11px; top: 54px; }
-  #status { width: 190px; }
+  #status { width: 200px; bottom: max(8px, env(safe-area-inset-bottom)); }
 }
 @media (max-height: 450px) { #score { font-size: 15px; padding: 4px 10px; } #timer { padding: 4px 10px; } .iconbtn { width: 36px; height: 36px; } }
 
@@ -101,3 +101,21 @@ table.sb .tag { font-size: 10px; opacity: .6; margin-left: 4px; }
 .team-h { font-weight: 800; margin: 8px 0 2px; }
 .team-h.t0 { color: #2ee6ff; } .team-h.t1 { color: #ff3aa8; }
 #rotate { position: fixed; bottom: 6px; left: 50%; transform: translateX(-50%); background: #000a; padding: 4px 10px; border-radius: 8px; font-size: 12px; pointer-events: none; }
+
+/* third-person HUD */
+#minimap { position: absolute; top: 58px; left: max(10px, env(safe-area-inset-left)); width: 130px; height: 130px; border-radius: 12px; border: 2px solid #ffffff30; }
+#crosshair { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; transform: translate(-50%, -50%); }
+#crosshair i { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px #000; }
+#crosshair svg { width: 40px; height: 40px; transform: rotate(-90deg); }
+#crosshair circle { fill: none; stroke: #ffd04a; stroke-width: 3; stroke-dasharray: 100.5; stroke-dashoffset: 100.5; filter: drop-shadow(0 0 2px #000); }
+#hitmark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 26px; font-weight: 900; color: #ff4a3a; opacity: 0; text-shadow: 0 0 4px #000; transition: opacity .15s; }
+#hitmark.on { opacity: 1; transition: none; }
+#lock-hint { position: absolute; left: 50%; top: 60%; transform: translateX(-50%); background: #000a; padding: 8px 14px; border-radius: 10px; font-weight: 700; display: none; }
+body.unlocked:not(.touch) #lock-hint { display: block; }
+.ability.fire { display: none; }
+body.touch .ability.fire, html.coarse .ability.fire { display: flex; width: 92px; height: 92px; background: #ffd04a33; border-color: #ffd04a; }
+@media (pointer: coarse) {
+  .ability.fire { display: flex; width: 92px !important; height: 92px !important; background: #ffd04a33; border-color: #ffd04a; }
+  #abilities { align-items: flex-end; }
+  #minimap { width: 100px; height: 100px; top: 52px; }
+}

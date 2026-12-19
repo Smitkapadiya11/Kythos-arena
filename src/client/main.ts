@@ -8,6 +8,7 @@ import type { Difficulty, GameEvent, Input, MapId, ModeId, Robot, RobotId } from
 import { sfx, toggleMute, unlockAudio, muted } from './audio';
 import { Controls } from './input';
 import { Renderer } from './render';
+import { loadAssets } from './assets';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -163,7 +164,12 @@ function beginMatch() {
   renderer.meId = meId;
   renderer.buildMap(game);
   const me = game.robots.get(meId);
-  if (me) { renderer.camX = me.x; renderer.camZ = me.z; lastHpSeen = me.hp; }
+  if (me) {
+    renderer.camTarget.set(me.x, 1.75, me.z);
+    controls.yaw = me.aim; controls.pitch = -0.15;
+    lastHpSeen = me.hp;
+  }
+  if (!controls.touch && !renderer.mobile) controls.requestLock();
   ended = false;
   acc = 0;
   hideResults();
@@ -221,6 +227,7 @@ function closeOnline() {
 
 function toMenu() {
   closeOnline();
+  controls.releaseLock();
   game = null;
   controls.enabled = false;
   renderer.clear();
@@ -238,7 +245,10 @@ function handleEvents(events: GameEvent[]) {
   for (const e of events) {
     switch (e.kind) {
       case 'throw': if (e.a === meId) sfx.throw(e.s === 'big'); break;
-      case 'hit': if (e.a === meId || e.b === meId) sfx.hit(e.a === meId); break;
+      case 'hit':
+        if (e.a === meId || e.b === meId) sfx.hit(e.a === meId);
+        if (e.a === meId) { const hm = $('hitmark'); hm.classList.add('on'); setTimeout(() => hm.classList.remove('on'), 120); }
+        break;
       case 'kill':
         if (e.a === meId) { sfx.kill(); const me = game.robots.get(meId); flash(me && me.streak >= 3 ? `${me.streak} streak!` : 'Knockout!', 900); }
         if (e.b === meId) sfx.death();
@@ -260,28 +270,21 @@ function flash(text: string, ms: number) {
   flashTimer = window.setTimeout(() => (el.textContent = ''), ms);
 }
 
-function nearestEnemyAngle(): number | null {
+/** Touch aim assist: the enemy closest to the crosshair direction, within 14 degrees and 28 m. */
+function assistTarget(yaw: number): number | null {
   if (!game) return null;
   const me = game.robots.get(meId);
   if (!me) return null;
-  let best: Robot | null = null, bd = 30;
+  let best: number | null = null, bd = 0.25;
   for (const r of game.robots.values()) {
     if (!r.alive || !game.isEnemy(me, r) || game.hidden(r)) continue;
     const d = Math.hypot(r.x - me.x, r.z - me.z);
-    if (d < bd) { bd = d; best = r; }
+    if (d > 28) continue;
+    const a = Math.atan2(r.z - me.z, r.x - me.x);
+    const diff = Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)));
+    if (diff < bd) { bd = diff; best = a; }
   }
-  return best ? Math.atan2(best.z - me.z, best.x - me.x) : null;
-}
-
-function screenAim(x: number, y: number): number | null {
-  if (!game) return null;
-  const me = game.robots.get(meId);
-  if (!me) return null;
-  const p = renderer.groundPoint((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
-  if (!p) return null;
-  const v = renderer.robots.get(meId);
-  const px = v ? v.dx : me.x, pz = v ? v.dz : me.z;
-  return Math.atan2(p.z - pz, p.x - px);
+  return best;
 }
 
 // ---------- HUD ----------
@@ -329,6 +332,8 @@ function updateHud(g: Game) {
     (sp.querySelector('.lbl') as HTMLElement).textContent = ROBOTS[me.type].special.toUpperCase().replace('OVERCHARGE', 'OVER CHARGE');
     if (!me.alive && !ended) $('center-msg').textContent = `Rebooting in ${Math.max(0, me.respawnAt - g.time).toFixed(1)}s`;
     else if ($('center-msg').textContent?.startsWith('Rebooting')) $('center-msg').textContent = '';
+    const ringC = me.freeCharges > 0 ? 1 : me.charging ? me.charge : 0;
+    ($('charge-ring') as unknown as SVGCircleElement).style.strokeDashoffset = String(100.5 * (1 - ringC));
     if (me.hp < lastHpSeen - 0.5 && navigator.vibrate) navigator.vibrate(25);
     lastHpSeen = me.hp;
   }
@@ -347,6 +352,7 @@ function updateHud(g: Game) {
 
 function showResults(g: Game) {
   ended = true;
+  controls.releaseLock();
   controls.enabled = false;
   const me = g.robots.get(meId);
   let title = g.winner;
@@ -375,7 +381,7 @@ function frame(now: number) {
   acc += dt;
   while (acc >= TICK) {
     acc -= TICK;
-    const input: Input = controls.enabled && !ended ? controls.read(screenAim, nearestEnemyAngle) : { mx: 0, mz: 0, aim: game.robots.get(meId)?.aim ?? 0, fire: false, dash: false, special: false };
+    const input: Input = controls.enabled && !ended ? controls.read(assistTarget) : { mx: 0, mz: 0, aim: controls.yaw, pitch: 0.2, fire: false, dash: false, special: false };
     if (online) {
       if (online.readyState === WebSocket.OPEN) {
         online.send(JSON.stringify({ t: 'in', i: packInput(input) }));
@@ -394,12 +400,23 @@ function frame(now: number) {
   if (game.over && !ended) showResults(game);
   if (online && game.over === false && ended) { ended = false; hideResults(); controls.enabled = true; }
   void lastSnapAt;
-  renderer.render(game, dt);
+  renderer.render(game, dt, controls.yaw, controls.pitch);
+  renderer.drawMinimap(minimapCtx, game, controls.yaw);
   updateHud(game);
 }
 
+const minimapCtx = $<HTMLCanvasElement>('minimap').getContext('2d')!;
+controls.onLockChange = (l) => document.body.classList.toggle('unlocked', !l);
+document.body.classList.add('unlocked');
+if (renderer.mobile) document.documentElement.classList.add('coarse');
+
 buildMenu();
 requestAnimationFrame(frame);
+const playBtns = [$<HTMLButtonElement>('play-bots')];
+playBtns.forEach((b) => (b.disabled = true));
+loadAssets((p) => ($('load-note').textContent = `Loading robots… ${Math.round(p * 100)}%`))
+  .then(() => { $('load-note').textContent = ''; playBtns.forEach((b) => (b.disabled = false)); buildMenu(); })
+  .catch((e) => { $('load-note').textContent = 'Could not load the 3D models. Check your connection and reload.'; console.error(e); });
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

@@ -1,5 +1,5 @@
 import { ROBOTS } from './robots';
-import { type Game, orbParams, segHitsRect, GRAVITY } from './sim';
+import { type Game, segHitsRect, pitchFor, throwRange } from './sim';
 import type { Difficulty, Input, Robot } from './types';
 
 const DIFF: Record<Difficulty, { react: number; aimErr: number; dodge: number; lead: number; special: number }> = {
@@ -8,11 +8,6 @@ const DIFF: Record<Difficulty, { react: number; aimErr: number; dodge: number; l
   hard: { react: 0.12, aimErr: 0.035, dodge: 0.85, lead: 1, special: 1 },
 };
 
-/** Time an orb with this charge stays above ground, launched from y=1.2. */
-function flightTime(charge: number) {
-  const { vy } = orbParams(charge, false);
-  return (vy + Math.sqrt(vy * vy + 2 * GRAVITY * 1.2)) / GRAVITY;
-}
 
 export class BotBrain {
   id: number;
@@ -28,7 +23,7 @@ export class BotBrain {
   dodgeZ = 0;
   dodgeTimer = 0;
   aimJitter = 0;
-  out: Input = { mx: 0, mz: 0, aim: 0, fire: false, dash: false, special: false };
+  out: Input = { mx: 0, mz: 0, aim: 0, pitch: 0.2, fire: false, dash: false, special: false };
 
   constructor(id: number, diff: Difficulty) {
     this.id = id;
@@ -147,9 +142,11 @@ export class BotBrain {
         this.wantCharge = Math.min(1, need + Math.random() * 0.15);
       }
       const c = me.freeCharges > 0 ? 1 : me.charge;
-      const { speed } = orbParams(c, false);
-      const tf = Math.min(d / speed, flightTime(c));
+      const pitch0 = pitchFor(d, c);
+      const tf = d / throwRange(c, pitch0).vh;
       const lx = tgt.x + tgt.vx * tf * p.lead, lz = tgt.z + tgt.vz * tf * p.lead;
+      const ld = Math.hypot(lx - me.x, lz - me.z);
+      out.pitch = pitchFor(ld, c) + this.aimJitter * 0.6;
       out.aim = Math.atan2(lz - me.z, lx - me.x) + this.aimJitter;
       if (this.holding) {
         out.fire = true;

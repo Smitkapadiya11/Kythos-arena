@@ -8,12 +8,13 @@ export interface Input {
   mx: number; // -1..1
   mz: number; // -1..1
   aim: number; // radians, 0 = +x, angle in x/z plane
+  pitch: number; // throw launch angle, radians (-0.3..0.9)
   fire: boolean; // held = charging, release = throw
   dash: boolean; // edge-triggered by sim (only acts on rising edge)
   special: boolean;
 }
 
-export const emptyInput = (): Input => ({ mx: 0, mz: 0, aim: 0, fire: false, dash: false, special: false });
+export const emptyInput = (): Input => ({ mx: 0, mz: 0, aim: 0, pitch: 0.2, fire: false, dash: false, special: false });
 
 export interface Robot {
   id: number;
@@ -26,6 +27,7 @@ export interface Robot {
   vx: number;
   vz: number;
   aim: number;
+  pitch: number;
   hp: number;
   maxHp: number;
   alive: boolean;

@@ -1,0 +1,246 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { RobotId } from '../shared/types';
+import { ROBOT_IDS } from '../shared/robots';
+
+// Models are built and animated in Blender, then compressed with meshoptimizer (gltfpack).
+const BASE = (import.meta.env.BASE_URL || './') + 'models/';
+
+interface Template { scene: THREE.Object3D; clips: THREE.AnimationClip[] }
+export const templates = new Map<RobotId, Template>();
+export const props = new Map<string, THREE.Object3D>();
+export let loaded = false;
+
+/** Copy position/normal into plain float attributes (gltfpack stores them quantized). */
+function floatGeo(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g0 = src.index ? src.toNonIndexed() : src;
+  const g = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal'] as const) {
+    const a = g0.getAttribute(name);
+    if (!a) continue;
+    const arr = new Float32Array(a.count * 3);
+    for (let i = 0; i < a.count; i++) { arr[i * 3] = a.getX(i); arr[i * 3 + 1] = a.getY(i); arr[i * 3 + 2] = a.getZ(i); }
+    g.setAttribute(name, new THREE.BufferAttribute(arr, 3));
+  }
+  if (!g.getAttribute('normal')) g.computeVertexNormals();
+  return g;
+}
+
+/** Props: merge every node's meshes by material, to cut draw calls. */
+function mergeProp(root: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+  const groups = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
+  for (const m of meshes) {
+    const mat = m.material as THREE.Material;
+    const g = floatGeo(m.geometry);
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    let e = groups.get(mat.name);
+    if (!e) { e = { mat, geos: [] }; groups.set(mat.name, e); }
+    e.geos.push(g);
+  }
+  for (const c of [...root.children]) root.remove(c);
+  for (const { mat, geos } of groups.values()) {
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    root.add(mesh);
+  }
+}
+
+/**
+ * Robots: Blender exports rigid shells parented to bones (one draw call per piece).
+ * Bake them into one skinned mesh per material, each vertex bound 100% to its bone,
+ * so a whole android is ~5 draw calls and animates on the GPU.
+ */
+function skinify(scene: THREE.Object3D) {
+  scene.updateMatrixWorld(true);
+  const bones: THREE.Bone[] = [];
+  scene.traverse((o) => { if ((o as THREE.Bone).isBone) bones.push(o as THREE.Bone); });
+  const boneIndex = new Map(bones.map((b, i) => [b, i]));
+  const meshes: THREE.Mesh[] = [];
+  scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+  const groups = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
+  for (const m of meshes) {
+    let p: THREE.Object3D | null = m.parent;
+    while (p && !boneIndex.has(p as THREE.Bone)) p = p.parent;
+    const bi = p ? boneIndex.get(p as THREE.Bone)! : 0;
+    const g = floatGeo(m.geometry);
+    g.applyMatrix4(m.matrixWorld);
+    const n = g.getAttribute('position').count;
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { si[i * 4] = bi; sw[i * 4] = 1; }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    const mat = m.material as THREE.Material;
+    let e = groups.get(mat.name);
+    if (!e) { e = { mat, geos: [] }; groups.set(mat.name, e); }
+    e.geos.push(g);
+  }
+  for (const m of meshes) m.parent?.remove(m);
+  // drop gltfpack's empty helper nodes
+  const empties: THREE.Object3D[] = [];
+  scene.traverse((o) => { if (!(o as THREE.Bone).isBone && o !== scene && o.children.length === 0 && !(o as THREE.Mesh).isMesh) empties.push(o); });
+  for (const e of empties) e.parent?.remove(e);
+  const skeleton = new THREE.Skeleton(bones);
+  for (const { mat, geos } of groups.values()) {
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    const sm = new THREE.SkinnedMesh(merged, mat);
+    sm.name = 'skin_' + mat.name;
+    sm.castShadow = true; sm.receiveShadow = false;
+    sm.frustumCulled = false;
+    scene.add(sm);
+    sm.bind(skeleton, new THREE.Matrix4());
+  }
+}
+
+function tuneMaterials(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (!m || !m.isMeshStandardMaterial) return;
+    m.envMapIntensity = 1.0;
+    if (m.name.startsWith('Ice') || m.name === 'Crystal' || m.name === 'IceCrystal') { m.transparent = true; m.opacity = Math.min(m.opacity, 0.88); }
+  });
+}
+
+export async function loadAssets(onProgress?: (p: number) => void) {
+  if (loaded) return;
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const files = [...ROBOT_IDS.map((id) => id as string), 'props'];
+  let done = 0;
+  await Promise.all(files.map(async (f) => {
+    const gltf = await loader.loadAsync(BASE + f + '.glb');
+    const scene = gltf.scene;
+    if (f === 'props') {
+      for (const c of [...scene.children]) { mergeProp(c); props.set(c.name, c); }
+    } else {
+      skinify(scene);
+      templates.set(f as RobotId, { scene, clips: gltf.animations });
+    }
+    tuneMaterials(scene);
+    done++;
+    onProgress?.(done / files.length);
+  }));
+  loaded = true;
+}
+
+// ---------- animation ----------
+const LOWER = new Set(['Hips', 'Thigh.L', 'Thigh.R', 'Shin.L', 'Shin.R', 'Foot.L', 'Foot.R']);
+const boneOf = (track: THREE.KeyframeTrack) => track.name.slice(0, track.name.lastIndexOf('.'));
+function sub(clip: THREE.AnimationClip, lower: boolean, suffix: string) {
+  return new THREE.AnimationClip(clip.name + suffix, clip.duration, clip.tracks.filter((t) => LOWER.has(boneOf(t)) === lower));
+}
+const LOCO = ['Idle', 'Run', 'Backpedal', 'StrafeL', 'StrafeR'] as const;
+type Loco = (typeof LOCO)[number];
+
+export interface RobotRig {
+  root: THREE.Group; // positioned/rotated by renderer
+  model: THREE.Object3D;
+  teamMat: THREE.MeshStandardMaterial;
+  mixer: THREE.AnimationMixer;
+  lower: Record<Loco, THREE.AnimationAction>;
+  upper: Record<Loco, THREE.AnimationAction>;
+  charge: THREE.AnimationAction;
+  throwA: THREE.AnimationAction;
+  dash: THREE.AnimationAction;
+  hit: THREE.AnimationAction;
+  death: THREE.AnimationAction;
+  throwT: number; hitT: number; dashT: number; dead: boolean;
+}
+
+export function makeRig(type: RobotId, teamColor: number): RobotRig {
+  const tpl = templates.get(type)!;
+  const model = cloneSkinned(tpl.scene);
+  const teamMat = new THREE.MeshStandardMaterial({ color: teamColor, emissive: teamColor, emissiveIntensity: 1.6, roughness: 0.4 });
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && (m.material as THREE.Material).name === 'Team') m.material = teamMat;
+  });
+  const root = new THREE.Group();
+  root.add(model);
+  const mixer = new THREE.AnimationMixer(model);
+  const clip = (n: string) => tpl.clips.find((c) => c.name === n)!;
+  const lower = {} as Record<Loco, THREE.AnimationAction>;
+  const upper = {} as Record<Loco, THREE.AnimationAction>;
+  for (const n of LOCO) {
+    lower[n] = mixer.clipAction(sub(clip(n), true, '_lo'));
+    upper[n] = mixer.clipAction(sub(clip(n), false, '_up'));
+    for (const a of [lower[n], upper[n]]) { a.play(); a.setEffectiveWeight(n === 'Idle' ? 1 : 0); }
+  }
+  const once = (a: THREE.AnimationAction) => { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; return a; };
+  const charge = mixer.clipAction(sub(clip('Charge'), false, '_up'));
+  charge.play(); charge.setEffectiveWeight(0);
+  const throwA = once(mixer.clipAction(sub(clip('Throw'), false, '_up')));
+  const dash = once(mixer.clipAction(clip('Dash')));
+  const hit = once(mixer.clipAction(clip('Hit')));
+  const death = once(mixer.clipAction(clip('Death')));
+  mixer.update(Math.random() * 2);
+  return { root, model, teamMat, mixer, lower, upper, charge, throwA, dash, hit, death, throwT: 0, hitT: 0, dashT: 0, dead: false };
+}
+
+function trigger(a: THREE.AnimationAction, speed = 1) {
+  a.reset(); a.timeScale = speed; a.setEffectiveWeight(1); a.play();
+}
+
+export const rigEvents = {
+  throw(r: RobotRig) { trigger(r.throwA, 1.6); r.throwT = r.throwA.getClip().duration / 1.6; },
+  hit(r: RobotRig) { trigger(r.hit, 1.4); r.hitT = r.hit.getClip().duration / 1.4; },
+  dash(r: RobotRig) { trigger(r.dash, 1); r.dashT = 0.32; },
+  death(r: RobotRig) { r.dead = true; trigger(r.death, 1.1); },
+  respawn(r: RobotRig) { r.dead = false; r.death.stop(); r.hit.stop(); r.dash.stop(); r.throwA.stop(); },
+};
+
+/**
+ * Drive the rig: fwd/side are velocity in m/s relative to where the robot faces
+ * (side > 0 = moving to its left), windup 0..1 while charging a throw.
+ */
+export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, windup: number) {
+  const sp = Math.hypot(fwd, side);
+  const move = Math.min(1, sp / 1.6);
+  const w: Record<Loco, number> = { Idle: 1 - move, Run: 0, Backpedal: 0, StrafeL: 0, StrafeR: 0 };
+  if (sp > 0.01) {
+    const f = fwd / sp, s = side / sp;
+    w.Run = Math.max(0, f) ** 2 * move;
+    w.Backpedal = Math.max(0, -f) ** 2 * move;
+    w.StrafeL = Math.max(0, s) ** 2 * move;
+    w.StrafeR = Math.max(0, -s) ** 2 * move;
+  }
+  // stride: one Run cycle covers ~4.4 m
+  const ts = THREE.MathUtils.clamp(sp / 4.4 / (1 / r.lower.Run.getClip().duration), 0.55, 1.9);
+  r.throwT = Math.max(0, r.throwT - dt);
+  r.hitT = Math.max(0, r.hitT - dt);
+  r.dashT = Math.max(0, r.dashT - dt);
+  const dead = r.dead ? 1 : 0;
+  const upperBusy = Math.max(windup, r.throwT > 0 ? 1 : 0);
+  for (const n of LOCO) {
+    const lw = w[n] * (1 - dead);
+    r.lower[n].setEffectiveWeight(lw);
+    r.upper[n].setEffectiveWeight(lw * (1 - upperBusy));
+    r.lower[n].timeScale = r.upper[n].timeScale = n === 'Idle' ? 1 : ts;
+  }
+  // keep all locomotion cycles in phase so blends don't scissor the legs
+  const runT = r.lower.Run.time / r.lower.Run.getClip().duration;
+  for (const n of ['Backpedal', 'StrafeL', 'StrafeR'] as const) {
+    const d = r.lower[n].getClip().duration;
+    r.lower[n].time = r.upper[n].time = runT * d;
+  }
+  r.charge.setEffectiveWeight(r.throwT > 0 ? 0 : windup * (1 - dead));
+  r.throwA.setEffectiveWeight(r.throwT > 0 ? 1 - dead : 0);
+  r.dash.setEffectiveWeight(r.dashT > 0 ? Math.min(1, r.dashT / 0.12) * 0.85 * (1 - dead) : 0);
+  r.hit.setEffectiveWeight(r.hitT > 0 ? 0.8 * (1 - dead) : 0);
+  r.death.setEffectiveWeight(dead);
+  r.mixer.update(dt);
+}
+
+export function makeProp(name: string): THREE.Object3D | null {
+  const p = props.get(name);
+  return p ? p.clone(true) : null;
+}
