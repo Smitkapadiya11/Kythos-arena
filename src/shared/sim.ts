@@ -151,7 +151,7 @@ export class Game {
     r.x = best.x; r.z = best.z; r.vx = 0; r.vz = 0;
     r.hp = r.maxHp; r.alive = true; r.ammo = AMMO_MAX; r.charge = 0; r.charging = false;
     r.shield = 0; r.overchargeUntil = 0; r.regenUntil = 0; r.freeCharges = 0; r.lastHitBy = 0;
-    r.spawnProtectUntil = this.time + 1.5;
+    r.spawnProtectUntil = this.time + 2.5;
     r.aim = Math.atan2(-r.z, -r.x);
   }
 

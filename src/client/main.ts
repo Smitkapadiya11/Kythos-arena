@@ -151,7 +151,7 @@ function startOffline() {
     const type = ROBOT_IDS[Math.floor(Math.random() * ROBOT_IDS.length)];
     const bot = game.addRobot(names[i % names.length], type, true);
     const brain = new BotBrain(bot.id, diff);
-    if (mode === 'ai' && i % 2 === 0) brain.focusId = meId; // half the gauntlet hunts the player
+    if (mode === 'ai' && i % 3 === 0) brain.focusId = meId; // a third of the gauntlet hunts the player
     brains.set(bot.id, brain);
   }
   beginMatch();
