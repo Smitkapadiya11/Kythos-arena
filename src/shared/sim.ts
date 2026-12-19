@@ -414,12 +414,12 @@ export class Game {
         }
       }
       if (o.y <= 0 || Math.abs(o.x) > HALF || Math.abs(o.z) > HALF) {
-        this.emit({ kind: 'splash', x: o.x, z: o.z, s: o.big ? 'big' : '' });
+        this.emit({ kind: 'splash', x: o.x, z: o.z, y: Math.max(0, o.y), s: o.big ? 'big' : '' });
         continue;
       }
       for (const w of this.walls) {
         if (o.y < w.h && inRect(o.x, o.z, w, 0.15)) {
-          this.emit({ kind: 'splash', x: o.x, z: o.z, s: o.big ? 'big' : '' });
+          this.emit({ kind: 'splash', x: o.x, z: o.z, y: Math.max(0, o.y), s: o.big ? 'big' : '' });
           continue outer;
         }
       }

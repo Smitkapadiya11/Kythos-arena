@@ -118,6 +118,7 @@ export interface GameEvent {
   kind: 'throw' | 'hit' | 'kill' | 'pickup' | 'dash' | 'special' | 'splash' | 'erupt' | 'jump' | 'slide';
   x: number;
   z: number;
+  y?: number;
   a?: number; // actor id
   b?: number; // target id
   s?: string;

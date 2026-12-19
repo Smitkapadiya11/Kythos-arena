@@ -117,12 +117,24 @@ export async function loadAssets(onProgress?: (p: number) => void) {
   const files = [...ROBOT_IDS.map((id) => id as string), 'props'];
   let done = 0;
   await Promise.all(files.map(async (f) => {
-    const gltf = await loader.loadAsync(BASE + f + '.glb');
+    const gltf = await loader.loadAsync(BASE + (f === 'props' ? 'props' : 'h_' + f) + '.glb');
     const scene = gltf.scene;
     if (f === 'props') {
       for (const c of [...scene.children]) { mergeProp(c); props.set(c.name, c); }
     } else {
-      skinify(scene);
+      let skinned = false;
+      scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = true; });
+      if (!skinned) skinify(scene);
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.castShadow = true; m.frustumCulled = false;
+        const mat = m.material as THREE.MeshStandardMaterial;
+        // hair, brows and lashes: cut-out alpha instead of sorted transparency
+        if (mat.transparent || /eyebrow|eyelash|short|long|bob|pony|afro|braid/i.test(m.name + mat.name)) {
+          mat.transparent = false; mat.alphaTest = 0.5; mat.side = THREE.DoubleSide; mat.depthWrite = true;
+        }
+      });
       templates.set(f as RobotId, { scene, clips: gltf.animations });
     }
     tuneMaterials(scene);
@@ -133,7 +145,7 @@ export async function loadAssets(onProgress?: (p: number) => void) {
 }
 
 // ---------- animation ----------
-const LOWER = new Set(['Hips', 'Thigh.L', 'Thigh.R', 'Shin.L', 'Shin.R', 'Foot.L', 'Foot.R']);
+const LOWER = new Set(['pelvis', 'Root', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r', 'ball_l', 'ball_r', 'Hips', 'ThighL', 'ThighR', 'ShinL', 'ShinR', 'FootL', 'FootR']);
 const boneOf = (track: THREE.KeyframeTrack) => track.name.slice(0, track.name.lastIndexOf('.'));
 function sub(clip: THREE.AnimationClip, lower: boolean, suffix: string) {
   return new THREE.AnimationClip(clip.name + suffix, clip.duration, clip.tracks.filter((t) => LOWER.has(boneOf(t)) === lower));

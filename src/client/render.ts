@@ -72,6 +72,7 @@ export class Renderer {
   clock = 0;
   sun!: THREE.DirectionalLight;
   freeze = 0; kick = 0;
+  splats: { o: THREE.Object3D; born: number }[] = [];
   pmrem!: THREE.PMREMGenerator;
   roomEnv!: THREE.Texture;
   skyEnv = new Map<string, THREE.Texture>();
@@ -132,6 +133,7 @@ export class Renderer {
     this.tempKey = '';
     this.wallMeshes = [];
     this.particles = [];
+    this.splats = [];
     this.lavaMats = [];
     this.conveyorTex = [];
     this.warnMarks = [];
@@ -458,10 +460,10 @@ export class Renderer {
     for (const e of events) {
       switch (e.kind) {
         case 'throw': { const v = this.robots.get(e.a!); if (v) rigEvents.throw(v.rig); break; }
-        case 'splash': this.burst(e.x, 0.3, e.z, 0xffffff, e.s === 'big' ? 16 : 8, 4); break;
+        case 'splash': this.snowBurst(e.x, e.y ?? 0.1, e.z, e.s === 'big' ? 1.5 : 1); this.splat(g, e.x, e.y ?? 0, e.z, e.s === 'big' ? 1.4 : 1); break;
         case 'hit': {
           const t = g.robots.get(e.b!);
-          this.burst(e.x, 1.3, e.z, t ? this.teamColor(t) : 0xffffff, 14, 6);
+          this.snowBurst(e.x, (t?.y ?? 0) + 1.3, e.z, 1.2);
           const v = this.robots.get(e.b!); if (v) rigEvents.hit(v.rig);
           const heavy = Number((e.s ?? '').split(' ')[0]) >= 45 || (e.s ?? '').includes('head');
           if (e.b === this.meId) { this.shake = heavy ? 0.45 : 0.3; this.freeze = heavy ? 0.09 : 0.05; }
@@ -497,6 +499,47 @@ export class Renderer {
       const life = 0.4 + Math.random() * 0.4;
       this.particles.push({ x, y, z, vx: Math.cos(a) * sv, vy: Math.random() * sp, vz: Math.sin(a) * sv, life, max: life, grav, size: 0.18, color: col });
     }
+  }
+
+  /** Puff of snow: chunks that fall plus fine powder that hangs. */
+  snowBurst(x: number, y: number, z: number, k = 1) {
+    if (this.particles.length > MAXP - 40) return;
+    for (let i = 0; i < 10 * k; i++) {
+      const a = Math.random() * Math.PI * 2, sv = 2 + Math.random() * 4 * k;
+      this.particles.push({ x, y, z, vx: Math.cos(a) * sv, vy: 1 + Math.random() * 4, vz: Math.sin(a) * sv, life: 0.5 + Math.random() * 0.4, max: 0.9, grav: 16, size: 0.09 + Math.random() * 0.09, color: CHUNK });
+    }
+    for (let i = 0; i < 12 * k; i++) {
+      const a = Math.random() * Math.PI * 2, sv = 0.5 + Math.random() * 1.5;
+      this.particles.push({ x, y, z, vx: Math.cos(a) * sv, vy: Math.random() * 1.2, vz: Math.sin(a) * sv, life: 0.6 + Math.random() * 0.5, max: 1.1, grav: 0.5, size: 0.22 + Math.random() * 0.2, color: POWDER });
+    }
+  }
+
+  /** Snow splat left on the ground or on a wall face; fades out after a few seconds. */
+  splat(g: Game, x: number, y: number, z: number, k = 1) {
+    const m = new THREE.Mesh(SPLAT_GEO, splatMat());
+    m.scale.setScalar((0.6 + Math.random() * 0.5) * k);
+    m.rotation.z = Math.random() * Math.PI * 2;
+    let placed = false;
+    if (y > 0.15) {
+      for (const w of g.walls) {
+        const hx = w.w / 2 + 0.2, hz = w.d / 2 + 0.2;
+        if (Math.abs(x - w.x) <= hx && Math.abs(z - w.z) <= hz && y <= w.h + 0.2) {
+          const dxp = hx - Math.abs(x - w.x), dzp = hz - Math.abs(z - w.z);
+          const top = w.h + 0.2 - y;
+          const grp = new THREE.Group();
+          if (top < Math.min(dxp, dzp)) { grp.position.set(x, w.h + 0.02, z); grp.rotation.x = -Math.PI / 2; }
+          else if (dxp < dzp) { const sx = Math.sign(x - w.x) || 1; grp.position.set(w.x + sx * (w.w / 2 + 0.02), y, z); grp.rotation.y = sx * Math.PI / 2; }
+          else { const sz = Math.sign(z - w.z) || 1; grp.position.set(x, y, w.z + sz * (w.d / 2 + 0.02)); grp.rotation.y = sz > 0 ? 0 : Math.PI; }
+          grp.add(m); this.world.add(grp); this.splats.push({ o: grp, born: this.clock });
+          placed = true; break;
+        }
+      }
+    }
+    if (!placed) {
+      const grp = new THREE.Group(); grp.position.set(x, 0.03 + Math.random() * 0.01, z); grp.rotation.x = -Math.PI / 2;
+      grp.add(m); this.world.add(grp); this.splats.push({ o: grp, born: this.clock });
+    }
+    while (this.splats.length > 40) { const s0 = this.splats.shift()!; this.world.remove(s0.o); }
   }
 
   animate(v: RobotView, r: Robot, dt: number, g: Game) {
@@ -609,9 +652,13 @@ export class Renderer {
       let ov = this.orbs.get(o.id);
       if (!ov) {
         const color = this.mode === 'tdm' ? TEAM_COLORS[o.team] ?? 0xffffff : o.team === this.myTeam ? ME_COLOR : 0xffa040;
-        const m = new THREE.Mesh(o.big ? ORB_BIG : ORB_GEO, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.5 }));
-        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-        glow.scale.setScalar(o.big ? 2.2 : 1.5);
+        // packed snowball: lumpy sphere with a photo snow texture
+        const m = new THREE.Mesh(o.big ? SNOW_BIG : SNOW_GEO, snowMat());
+        m.castShadow = true;
+        m.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+        // faint team-coloured halo so you can still read who threw it
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
+        glow.scale.setScalar(o.big ? 1.3 : 0.9);
         const shadow = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
         shadow.rotation.x = -Math.PI / 2;
         this.world.add(m, glow, shadow);
@@ -621,12 +668,13 @@ export class Renderer {
       const ko = 1 - Math.exp(-dt * 30);
       ov.x += (o.x - ov.x) * ko; ov.y += (o.y - ov.y) * ko; ov.z += (o.z - ov.z) * ko;
       ov.m.position.set(ov.x, ov.y, ov.z);
+      ov.m.rotation.x += dt * 9; ov.m.rotation.z += dt * 5;
       ov.glow.position.copy(ov.m.position);
       ov.shadow.position.set(ov.x, 0.04, ov.z);
       ov.shadow.scale.setScalar(Math.max(0.4, 1 - ov.y * 0.12));
       if (this.particles.length < MAXP - 60) {
-        const mc = (ov.m.material as THREE.MeshStandardMaterial).color;
-        this.particles.push({ x: ov.x, y: ov.y, z: ov.z, vx: 0, vy: 0, vz: 0, life: 0.28, max: 0.28, grav: 0, size: 0.3, color: mc.clone().multiplyScalar(1.4) });
+        for (let i = 0; i < 2; i++) this.particles.push({ x: ov.x + (Math.random() - 0.5) * 0.15, y: ov.y + (Math.random() - 0.5) * 0.15, z: ov.z + (Math.random() - 0.5) * 0.15,
+          vx: (Math.random() - 0.5) * 0.6, vy: Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.6, life: 0.35, max: 0.35, grav: 2, size: 0.1 + Math.random() * 0.08, color: POWDER });
       }
     }
     for (const [id, ov] of this.orbs) if (!oseen.has(id)) { this.world.remove(ov.m, ov.glow, ov.shadow); this.orbs.delete(id); }
@@ -677,6 +725,13 @@ export class Renderer {
       this.pmesh.instanceMatrix.needsUpdate = true;
       if (this.pmesh.instanceColor) this.pmesh.instanceColor.needsUpdate = true;
     }
+
+    this.splats = this.splats.filter((sp) => {
+      const age = this.clock - sp.born;
+      if (age > 9) { this.world.remove(sp.o); return false; }
+      if (age > 6) sp.o.scale.setScalar(1 - (age - 6) / 3);
+      return true;
+    });
 
     // Throw arc preview
     const mv = me ? this.robots.get(me.id) : undefined;
@@ -784,8 +839,51 @@ export class Renderer {
   }
 }
 
-const ORB_GEO = new THREE.SphereGeometry(0.26, 16, 10);
-const ORB_BIG = new THREE.SphereGeometry(0.38, 16, 10);
+function lumpy(r: number) {
+  const g = new THREE.IcosahedronGeometry(r, 3);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = Math.sin(v.x * 31) * Math.cos(v.y * 27) * Math.sin(v.z * 23);
+    v.multiplyScalar(1 + n * 0.07);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const SNOW_GEO = lumpy(0.24);
+const SNOW_BIG = lumpy(0.34);
+const POWDER = new THREE.Color(0xf2f6ff);
+const CHUNK = new THREE.Color(0xdfe8f2);
+let _snowMat: THREE.MeshStandardMaterial | null = null;
+function snowMat() {
+  if (!_snowMat) {
+    const tl = new THREE.TextureLoader(), base = (import.meta.env.BASE_URL || './') + 'textures/';
+    const map = tl.load(base + 'snow_diff.jpg'); map.colorSpace = THREE.SRGBColorSpace;
+    const nor = tl.load(base + 'snow_nor.jpg');
+    _snowMat = new THREE.MeshStandardMaterial({ map, normalMap: nor, normalScale: new THREE.Vector2(1.4, 1.4), color: 0xf6f9ff, roughness: 0.85, metalness: 0 });
+  }
+  return _snowMat;
+}
+const SPLAT_GEO = (() => {
+  // irregular blob outline
+  const sh = new THREE.Shape();
+  const n = 18;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2, r = 0.32 * (0.75 + 0.35 * Math.abs(Math.sin(i * 2.7)) + (i % 3 === 0 ? 0.25 : 0));
+    if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const g = new THREE.ShapeGeometry(sh);
+  const uv = g.attributes.uv as THREE.BufferAttribute, p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) + 0.5, p.getY(i) + 0.5);
+  return g;
+})();
+let _splatMat: THREE.MeshStandardMaterial | null = null;
+function splatMat() {
+  if (!_splatMat) { const sm = snowMat(); _splatMat = new THREE.MeshStandardMaterial({ map: sm.map, normalMap: sm.normalMap, color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); }
+  return _splatMat;
+}
 const SHADOW_GEO = new THREE.CircleGeometry(0.35, 14);
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false });
 

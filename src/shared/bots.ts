@@ -9,6 +9,10 @@ const DIFF: Record<Difficulty, { react: number; aimErr: number; dodge: number; l
 };
 
 
+/** Who each bot is currently going after, per game (so bots can spread out). */
+const claims = new WeakMap<Game, Map<number, number>>();
+function claimsOf(g: Game) { let m = claims.get(g); if (!m) { m = new Map(); claims.set(g, m); } return m; }
+
 export class BotBrain {
   id: number;
   diff: Difficulty;
@@ -38,15 +42,25 @@ export class BotBrain {
 
   pickTarget(g: Game, me: Robot): Robot | undefined {
     let best: Robot | undefined, bestScore = Infinity;
+    const cl = claimsOf(g);
+    const hunters = new Map<number, number>();
+    for (const [bid, tid] of cl) if (bid !== me.id && g.robots.get(bid)?.alive) hunters.set(tid, (hunters.get(tid) ?? 0) + 1);
     for (const o of g.robots.values()) {
       if (!o.alive || !g.isEnemy(me, o)) continue;
       const d = Math.hypot(o.x - me.x, o.z - me.z);
       let score = d;
       if (!this.canSee(g, me, o)) score += 25;
       score -= (1 - o.hp / o.maxHp) * 8; // finish weak robots
-      if (o.id === me.lastHitBy) score -= 8; // revenge
-      if (o.id === this.focusId) score -= 10;
+      const revenge = o.id === me.lastHitBy;
+      if (revenge) score -= 8;
+      if (o.id === this.focusId) score -= 6;
       if (o.id === this.target) score -= 4; // stickiness
+      // spread out: each bot already on this target makes it much less attractive (max ~2 per target)
+      const h = hunters.get(o.id) ?? 0;
+      score += h * 10 + (h >= 2 ? 40 : 0);
+      // humans are not the default target: bots fight each other unless you are close or hit them
+      if (!o.isBot && !revenge && o.id !== this.focusId) score += 10;
+      if (g.time < o.spawnProtectUntil) score += 30;
       if (score < bestScore) { bestScore = score; best = o; }
     }
     return best;
@@ -81,6 +95,7 @@ export class BotBrain {
       this.thinkTimer = p.react;
       const t = this.pickTarget(g, me);
       this.target = t ? t.id : 0;
+      claimsOf(g).set(me.id, this.target);
       this.aimJitter = (Math.random() * 2 - 1) * p.aimErr;
     }
     const tgt = this.target ? g.robots.get(this.target) : undefined;
@@ -151,8 +166,11 @@ export class BotBrain {
       const tf = d / throwRange(c, pitch0).vh;
       const lx = tgt.x + tgt.vx * tf * p.lead, lz = tgt.z + tgt.vz * tf * p.lead;
       const ld = Math.hypot(lx - me.x, lz - me.z);
-      out.pitch = pitchFor(ld, c) + this.aimJitter * 0.6;
-      out.aim = Math.atan2(lz - me.z, lx - me.x) + this.aimJitter;
+      // harder to hit fast movers and far targets, like a person would find it
+      const tsp = Math.hypot(tgt.vx, tgt.vz);
+      const err = this.aimJitter * (1 + tsp / 7 + d / 30) * (tgt.isBot ? 1 : 1.25);
+      out.pitch = pitchFor(ld, c) + err * 0.6;
+      out.aim = Math.atan2(lz - me.z, lx - me.x) + err;
       if (this.holding) {
         out.fire = true;
         if (me.charging && (me.charge >= this.wantCharge || me.freeCharges > 0)) {
