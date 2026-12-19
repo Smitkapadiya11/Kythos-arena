@@ -4,7 +4,6 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
@@ -117,7 +116,6 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement, labels: HTMLElement) {
     this.mobile = matchMedia('(pointer: coarse)').matches;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.mobile, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.mobile ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -151,9 +149,9 @@ export class Renderer {
 
   setQuality(q: 'low' | 'high') {
     this.quality = q;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'low' ? 1 : this.mobile ? 1.5 : 2));
     this.renderer.shadowMap.enabled = q === 'high';
-    this.composer?.dispose(); this.gtao = null; this.setupPost();
+    this.applyScale();
+    this.composer?.dispose(); this.setupPost();
     this.resize();
   }
 
@@ -257,22 +255,14 @@ export class Renderer {
 
   composer: EffectComposer | null = null;
   bloom!: UnrealBloomPass;
-  gtao: GTAOPass | null = null;
   grade!: ShaderPass;
   renderPass!: RenderPass;
   setupPost() {
     const w = innerWidth, h = innerHeight;
-    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.mobile ? 0 : 4 });
+    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.mobile ? 0 : 2 });
     const c = new EffectComposer(this.renderer, rt);
     this.renderPass = new RenderPass(this.scene, this.camera);
     c.addPass(this.renderPass);
-    if (!this.mobile && this.quality === 'high') {
-      this.gtao = new GTAOPass(this.scene, this.camera, w, h);
-      this.gtao.blendIntensity = 0.85;
-      this.gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 12 });
-      this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
-      c.addPass(this.gtao);
-    }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.32, 0.45, 1.0);
     c.addPass(this.bloom);
     c.addPass(new OutputPass());
@@ -281,8 +271,36 @@ export class Renderer {
     this.composer = c;
   }
 
+  /** Dynamic resolution: render scale chosen by the frame-time governor, on top of a device cap. */
+  scale = 1;
+  basePR() { return Math.min(devicePixelRatio, this.quality === 'low' ? 1 : this.mobile ? 1.25 : 1.5); }
+  applyScale() {
+    const pr = Math.max(0.5, this.basePR() * this.scale);
+    if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) {
+      this.renderer.setPixelRatio(pr);
+      this.renderer.setSize(innerWidth, innerHeight, false);
+      this.composer?.setPixelRatio(pr);
+      this.composer?.setSize(innerWidth, innerHeight);
+    }
+  }
+  private gov = { t: 0, n: 0, good: 0, last: 0 };
+  /** Keeps the frame rate up on any GPU: lowers resolution when frames are slow, raises it back when there is headroom. */
+  governor() {
+    const now = performance.now(), g = this.gov;
+    const ms = g.last ? now - g.last : 0; g.last = now;
+    if (!ms || ms > 250 || document.hidden) return;
+    g.t += ms; g.n++;
+    if (g.t < 1000) return;
+    const avg = g.t / g.n; g.t = 0; g.n = 0;
+    if (avg > 19 && this.scale > 0.55) { this.scale = Math.max(0.55, this.scale - (avg > 30 ? 0.15 : 0.08)); g.good = 0; this.applyScale(); }
+    else if (avg > 26 && this.quality === 'high' && this.scale <= 0.56) { this.setQuality('low'); this.scale = 0.8; this.applyScale(); }
+    else if (avg < 13.5) { if (++g.good >= 3 && this.scale < 1) { this.scale = Math.min(1, this.scale + 0.05); g.good = 0; this.applyScale(); } }
+    else g.good = 0;
+  }
+
   resize() {
     const w = innerWidth, h = innerHeight;
+    this.renderer.setPixelRatio(Math.max(0.5, this.basePR() * this.scale));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 80 : 66;
@@ -295,6 +313,7 @@ export class Renderer {
     this.scene.remove(this.world);
     this.world = new THREE.Group();
     this.scene.add(this.world);
+    this.warm = false;
     this.robots.forEach((r) => r.label.remove());
     this.robots.clear();
     this.orbs.clear();
@@ -741,7 +760,39 @@ export class Renderer {
     v.wasAir = air;
   }
   hurt = 0;
+  /** Positions at the previous sim tick, for interpolating between fixed 30 Hz steps. */
+  prevPos = new Map<number, [number, number, number]>();
+  alpha = 1;
+  interp = false;
+  snapPrev(g: Game) {
+    for (const r of g.robots.values()) {
+      const p = this.prevPos.get(r.id);
+      if (p) { p[0] = r.x; p[1] = r.z; p[2] = r.y; } else this.prevPos.set(r.id, [r.x, r.z, r.y]);
+    }
+  }
+  private glowMats = new Map<number, THREE.SpriteMaterial>();
+  glowMat(color: number) {
+    let m = this.glowMats.get(color);
+    if (!m) { m = new THREE.SpriteMaterial({ map: this.glowTex, color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }); this.glowMats.set(color, m); }
+    return m;
+  }
+  /** Compile every shader the match will need up front, so the first throw/splat/hit never stalls a frame. */
+  warm = false;
+  prewarm() {
+    this.warm = true;
+    const tmp = new THREE.Group();
+    const a = new THREE.Mesh(SNOW_GEO, snowMat()); a.castShadow = true;
+    const b = new THREE.Mesh(SNOW_BIG, snowMat());
+    const sp = new THREE.Mesh(SPLAT_GEO, splatMat());
+    const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
+    tmp.add(a, b, sp, sh, new THREE.Sprite(this.glowMat(0xffffff)));
+    tmp.position.copy(this.camera.position);
+    this.world.add(tmp);
+    try { this.renderer.compile(this.scene, this.camera); } catch { /* best effort */ }
+    this.world.remove(tmp);
+  }
   postRender(dt: number) {
+    this.governor();
     if (!this.composer || this.quality === 'low') { this.renderer.render(this.scene, this.camera); return; }
     const u = this.grade.uniforms;
     u.ca.value = Math.max(0, u.ca.value - dt * 0.08) ;
@@ -822,10 +873,17 @@ export class Renderer {
     for (const r of g.robots.values()) {
       seen.add(r.id);
       const v = this.ensureRobot(r);
-      if (Math.hypot(r.x - v.dx, r.z - v.dz) > 5) { v.dx = r.x; v.dz = r.z; }
       const ox = v.dx, oz = v.dz;
-      v.dx += (r.x - v.dx) * k;
-      v.dz += (r.z - v.dz) * k;
+      const pv = this.interp ? this.prevPos.get(r.id) : undefined;
+      if (pv && Math.hypot(r.x - pv[0], r.z - pv[1]) < 3) {
+        // fixed-timestep interpolation: exact, smooth motion at any frame rate with no added lag
+        const a = this.alpha;
+        v.dx = pv[0] + (r.x - pv[0]) * a; v.dz = pv[1] + (r.z - pv[1]) * a;
+      } else {
+        if (Math.hypot(r.x - v.dx, r.z - v.dz) > 5) { v.dx = r.x; v.dz = r.z; }
+        v.dx += (r.x - v.dx) * k;
+        v.dz += (r.z - v.dz) * k;
+      }
       const kv = Math.min(1, dt * 10), idt = 1 / Math.max(dt, 1e-3);
       v.vx += ((v.dx - ox) * idt - v.vx) * kv;
       v.vz += ((v.dz - oz) * idt - v.vz) * kv;
@@ -841,7 +899,7 @@ export class Renderer {
       if (!show) continue;
       v.rig.root.position.x = v.dx; v.rig.root.position.z = v.dz;
       v.rig.root.rotation.y = Math.PI / 2 - v.daim;
-      v.dy += (r.y - v.dy) * Math.min(1, dt * 25);
+      { const pv2 = this.interp ? this.prevPos.get(r.id) : undefined; v.dy = pv2 && Math.abs(r.y - pv2[2]) < 3 ? pv2[2] + (r.y - pv2[2]) * this.alpha : v.dy + (r.y - v.dy) * Math.min(1, dt * 25); }
       v.rig.root.position.y = v.dy;
       this.animate(v, r, dt, g);
       v.rig.teamMat.emissiveIntensity = (g.time < r.overchargeUntil ? 3.5 : 1.6) + (r.shield > 0 ? Math.sin(this.clock * 8) * 0.6 : 0);
@@ -863,7 +921,7 @@ export class Renderer {
         m.castShadow = true;
         m.rotation.set(Math.random() * 6, Math.random() * 6, 0);
         // faint team-coloured halo so you can still read who threw it
-        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
+        const glow = new THREE.Sprite(this.glowMat(color));
         glow.scale.setScalar(o.big ? 1.3 : 0.9);
         const shadow = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
         shadow.rotation.x = -Math.PI / 2;
@@ -995,6 +1053,7 @@ export class Renderer {
     this.sun.position.set(this.camTarget.x - 18, 40, this.camTarget.z + 12);
     this.sun.target.position.set(this.camTarget.x, 0, this.camTarget.z);
 
+    if (!this.warm) this.prewarm();
     this.postRender(dtReal);
 
     // Labels

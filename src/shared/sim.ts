@@ -197,7 +197,9 @@ export class Game {
     r.aim = Math.atan2(-r.z, -r.x);
   }
 
+  quiet = false;
   emit(e: GameEvent) {
+    if (this.quiet) return;
     this.events.push(e);
   }
 
@@ -225,7 +227,6 @@ export class Game {
     const input = inp ?? { mx: 0, mz: 0, aim: r.aim, pitch: r.pitch, fire: false, dash: false, special: false };
     r.aim = input.aim;
     r.pitch = clampPitch(input.pitch);
-    r.dashCd = Math.max(0, r.dashCd - dt);
     r.specialCd = Math.max(0, r.specialCd - dt);
 
     // Ammo regen
@@ -237,6 +238,31 @@ export class Game {
     // Regen special
     if (this.time < r.regenUntil) r.hp = Math.min(r.maxHp, r.hp + (35 / 3) * dt);
 
+    this.physics(r, input, dt);
+
+    // Special (rising edge)
+    if (input.special && !r.prevSpecial && r.specialCd <= 0) this.useSpecial(r);
+
+    // Throwing: hold to charge, release to throw
+    if (input.fire) {
+      if (r.ammo >= 1) {
+        r.charging = true;
+        r.charge = r.freeCharges > 0 ? 1 : Math.min(1, r.charge + dt / CHARGE_TIME);
+      }
+    } else if (r.prevFire && r.charging) {
+      this.throwOrb(r, r.aim, r.freeCharges > 0 ? 1 : r.charge, true);
+      if (r.freeCharges > 0) r.freeCharges--;
+      r.charging = false; r.charge = 0;
+    } else {
+      r.charging = false; r.charge = 0;
+    }
+    r.prevFire = input.fire; r.prevSpecial = input.special;
+  }
+
+  /** Movement only (no throwing/specials): also used by clients to predict their own fighter. */
+  physics(r: Robot, input: Input, dt: number) {
+    const def = ROBOTS[r.type];
+    r.dashCd = Math.max(0, r.dashCd - dt);
     // Movement
     let mx = input.mx, mz = input.mz;
     const len = Math.hypot(mx, mz);
@@ -287,23 +313,7 @@ export class Game {
     if (conv) { px = conv.px ?? 0; pz = conv.pz ?? 0; }
     this.moveRobot(r, (r.vx + px) * dt, (r.vz + pz) * dt, def.radius);
 
-    // Special (rising edge)
-    if (input.special && !r.prevSpecial && r.specialCd <= 0) this.useSpecial(r);
-
-    // Throwing: hold to charge, release to throw
-    if (input.fire) {
-      if (r.ammo >= 1) {
-        r.charging = true;
-        r.charge = r.freeCharges > 0 ? 1 : Math.min(1, r.charge + dt / CHARGE_TIME);
-      }
-    } else if (r.prevFire && r.charging) {
-      this.throwOrb(r, r.aim, r.freeCharges > 0 ? 1 : r.charge, true);
-      if (r.freeCharges > 0) r.freeCharges--;
-      r.charging = false; r.charge = 0;
-    } else {
-      r.charging = false; r.charge = 0;
-    }
-    r.prevFire = input.fire; r.prevDash = input.dash; r.prevSpecial = input.special; r.prevJump = !!input.jump; r.prevSlide = !!input.slide;
+    r.prevDash = input.dash; r.prevJump = !!input.jump; r.prevSlide = !!input.slide;
   }
 
   moveRobot(r: Robot, dx: number, dz: number, rad: number) {

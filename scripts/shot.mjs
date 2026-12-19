@@ -7,7 +7,7 @@ const logs = [];
 page.on('console', m => logs.push(m.type()+': '+m.text()));
 page.on('pageerror', e => logs.push('PAGEERROR: '+e.message));
 const [mode,map]=(process.argv[5]||'ai,random').split(',');
-await page.addInitScript(([mode,map])=>{localStorage.setItem('ss_mode',mode);localStorage.setItem('ss_map',map);},[mode,map]);
+await page.addInitScript(([mode,map])=>{localStorage.setItem('ss_mode',mode);localStorage.setItem('ss_map',map);localStorage.setItem('ss_howto','1');},[mode,map]);
 await page.goto(url);
 await page.waitForTimeout(800);
 await page.screenshot({ path: out + '-menu.png' });

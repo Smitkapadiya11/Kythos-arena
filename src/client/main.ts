@@ -508,6 +508,7 @@ function frame(now: number) {
         const r = game.robots.get(id);
         if (r) inputs.set(id, b.think(game, r, TICK));
       }
+      renderer.snapPrev(game);
       game.step(TICK, inputs);
       handleEvents(game.events);
     }
@@ -522,6 +523,8 @@ function frame(now: number) {
   if (left > 31) hurried = false;
   if (online && game.over === false && ended) { ended = false; hideResults(); controls.enabled = true; }
   void lastSnapAt;
+  renderer.interp = !online;
+  renderer.alpha = Math.max(0, Math.min(1, acc / TICK));
   renderer.render(game, overAt ? dt * 0.25 : dt, controls.yaw, controls.pitch);
   {
     const c = renderer.camera, me = game.robots.get(meId);

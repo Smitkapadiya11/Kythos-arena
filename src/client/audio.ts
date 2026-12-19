@@ -2,7 +2,7 @@ import { lsGet, lsSet } from './storage';
 /**
  * Sound engine.
  * - Sample-based with random variations, pitch jitter and per-sound cooldowns.
- * - 3D positional audio (WebAudio panner + distance air absorption) driven by the game camera.
+ * - Positional audio (stereo pan + distance model + air absorption) driven by the game camera, with voice limiting.
  * - Mix buses (sfx / ui / ambience / music) into a master compressor, plus a shared reverb send.
  * - Every sound has a synthesized fallback so the game is never silent while samples load.
  */
@@ -19,7 +19,7 @@ function applyMaster() { if (master && ctx) master.gain.setTargetAtTime(muted ? 
 
 const buffers = new Map<string, AudioBuffer[]>();
 const lastPlayed = new Map<string, number>();
-const listener = { x: 0, y: 0, z: 0 };
+const listener = { x: 0, y: 0, z: 0, fx: 0, fz: -1 };
 
 /** name -> number of variations, files at ./sfx/<name>_<i>.ogg (or a single <name>.ogg when count is 1) */
 const MANIFEST: Record<string, number> = {
@@ -29,24 +29,55 @@ const MANIFEST: Record<string, number> = {
   vo_go: 1, vo_ready: 1, vo_1: 1, vo_2: 1, vo_3: 1, vo_victory: 1, vo_defeat: 1, vo_draw: 1, vo_double: 1, vo_triple: 1, vo_unstoppable: 1, vo_hurry: 1, vo_timeover: 1,
 };
 
+let analyser: AnalyserNode | null = null;
+let probe: Float32Array<ArrayBuffer> | null = null;
+let ambMap = '';
+/** Build (or rebuild) the whole mix graph. Rebuilt automatically if it ever gets poisoned by a bad value. */
+function buildGraph() {
+  const c = ctx!;
+  for (const n of [master, comp, reverbIn, analyser, ...Object.values(bus)]) { try { n?.disconnect(); } catch { /* ok */ } }
+  comp = c.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+  master = c.createGain();
+  master.connect(comp).connect(c.destination);
+  analyser = c.createAnalyser(); analyser.fftSize = 512; comp.connect(analyser);
+  probe = new Float32Array(analyser.fftSize);
+  for (const k of Object.keys(bus) as (keyof typeof bus)[]) { const g = c.createGain(); g.connect(master); bus[k] = g; }
+  bus.sfx!.gain.value = 1; bus.ui!.gain.value = 0.7; bus.amb!.gain.value = 0.5; bus.music!.gain.value = 0.35;
+  // short outdoor reverb from a synthesized impulse response (one shared send)
+  const conv = c.createConvolver();
+  conv.buffer = impulse(c, 1.2, 3.4);
+  reverbIn = c.createGain(); reverbIn.gain.value = 0.2;
+  reverbIn.connect(conv).connect(master);
+  master.gain.value = muted ? 0 : 0.9 * volume;
+  voices = 0;
+  riser = null;
+}
+
+/** Keeps sound alive: resumes a suspended/interrupted context and rebuilds the graph if NaN ever reaches the output. */
+function watchdog() {
+  if (!ctx) return;
+  if (ctx.state !== 'running' && userGestured) void ctx.resume().catch(() => {});
+  if (analyser && probe) {
+    analyser.getFloatTimeDomainData(probe);
+    for (let i = 0; i < probe.length; i++) if (!Number.isFinite(probe[i])) { buildGraph(); if (ambMap) startAmbience(ambMap); break; }
+  }
+  if (voices < 0 || voices > 200) voices = 0;
+}
+
+let userGestured = false;
 export function unlockAudio() {
+  userGestured = true;
   if (!ctx) {
     ctx = new AudioContext({ latencyHint: 'interactive' });
-    comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18;
-    master = ctx.createGain();
-    master.connect(comp).connect(ctx.destination);
-    for (const k of Object.keys(bus) as (keyof typeof bus)[]) { const g = ctx.createGain(); g.connect(master); bus[k] = g; }
-    bus.sfx!.gain.value = 1; bus.ui!.gain.value = 0.7; bus.amb!.gain.value = 0.5; bus.music!.gain.value = 0.35;
-    // short outdoor reverb from a synthesized impulse response
-    const conv = ctx.createConvolver();
-    conv.buffer = impulse(ctx, 1.4, 3.2);
-    reverbIn = ctx.createGain(); reverbIn.gain.value = 0.22;
-    reverbIn.connect(conv).connect(master);
-    applyMaster();
+    buildGraph();
     void loadSamples();
+    setInterval(watchdog, 1000);
+    const wake = () => { if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {}); };
+    addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
   }
-  if (ctx.state === 'suspended') void ctx.resume();
+  if (ctx.state !== 'running') void ctx.resume().catch(() => {});
 }
 
 export function toggleMute() {
@@ -83,43 +114,58 @@ async function loadSamples() {
 }
 
 export function setListener(x: number, y: number, z: number, fx: number, fz: number) {
-  listener.x = x; listener.y = y; listener.z = z;
-  if (!ctx) return;
-  const l = ctx.listener, t = ctx.currentTime;
-  if (l.positionX) {
-    l.positionX.setTargetAtTime(x, t, 0.02); l.positionY.setTargetAtTime(y, t, 0.02); l.positionZ.setTargetAtTime(z, t, 0.02);
-    l.forwardX.setTargetAtTime(fx, t, 0.02); l.forwardY.setTargetAtTime(0, t, 0.02); l.forwardZ.setTargetAtTime(fz, t, 0.02);
-    l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0;
-  } else {
-    (l as unknown as { setPosition(a: number, b: number, c: number): void }).setPosition(x, y, z);
-    (l as unknown as { setOrientation(a: number, b: number, c: number, d: number, e: number, f: number): void }).setOrientation(fx, 0, fz, 0, 1, 0);
-  }
+  if (!fin(x) || !fin(z) || !fin(fx) || !fin(fz)) return;
+  const l = Math.hypot(fx, fz) || 1;
+  listener.x = x; listener.y = fin(y) ? y : 0; listener.z = z; listener.fx = fx / l; listener.fz = fz / l;
 }
 
 interface PlayOpts { pos?: { x: number; y?: number; z: number }; vol?: number; rate?: number; jitter?: number; bus?: keyof typeof bus; reverb?: number; cooldown?: number; delay?: number }
 
-/** Route a source node through gain, optional 3D panner and air absorption into a bus. */
-function route(src: AudioNode, o: PlayOpts, t: number) {
+let voices = 0;
+const MAX_VOICES = 32;
+const fin = (v: number) => Number.isFinite(v);
+/**
+ * Route a source through gain + cheap stereo panning with distance attenuation and air absorption into a bus.
+ * (StereoPanner + JS distance model instead of PannerNode/HRTF: an order of magnitude cheaper on the audio thread,
+ * so dozens of footsteps and impacts never overload it.) Returns null when the sound is culled.
+ */
+function route(src: AudioScheduledSourceNode, inNode: AudioNode, o: PlayOpts, t: number, dur: number) {
   const c = ctx!;
-  const g = c.createGain();
-  g.gain.value = o.vol ?? 1;
-  let node: AudioNode = src;
-  node.connect(g); node = g;
-  if (o.pos) {
-    const dx = o.pos.x - listener.x, dz = o.pos.z - listener.z, d = Math.hypot(dx, dz);
-    if (d > 70) return null;
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = Math.max(1800, 20000 - d * 420); // air absorption
-    const p = c.createPanner();
-    p.panningModel = matchMedia('(pointer: coarse)').matches ? 'equalpower' : 'HRTF';
-    p.distanceModel = 'inverse'; p.refDistance = 3; p.maxDistance = 80; p.rolloffFactor = 1.15;
-    if (p.positionX) { p.positionX.setValueAtTime(o.pos.x, t); p.positionY.setValueAtTime(o.pos.y ?? 1, t); p.positionZ.setValueAtTime(o.pos.z, t); }
-    else (p as unknown as { setPosition(a: number, b: number, c: number): void }).setPosition(o.pos.x, o.pos.y ?? 1, o.pos.z);
-    node.connect(lp).connect(p); node = p;
+  let vol = o.vol ?? 1;
+  if (!fin(vol) || vol <= 0) return null;
+  const pos = o.pos && fin(o.pos.x) && fin(o.pos.z) ? o.pos : undefined;
+  let pan = 0, d = 0;
+  if (pos) {
+    const dx = pos.x - listener.x, dz = pos.z - listener.z;
+    d = Math.hypot(dx, dz);
+    if (d > 60) return null;
+    vol *= 3 / (3 + 1.1 * Math.max(0, d - 3)); // inverse distance, ref 3 m
+    if (d > 0.5) {
+      // listener right vector = forward x up
+      const rx = -listener.fz, rz = listener.fx;
+      pan = Math.max(-1, Math.min(1, (dx * rx + dz * rz) / d)) * Math.min(1, d / 4) * 0.85;
+    }
+    if (vol < 0.015) return null;
   }
+  // voice limiting: quiet / far sounds are dropped first when the mix is busy
+  if (voices >= MAX_VOICES && (pos || voices >= MAX_VOICES + 8)) return null;
+  if (voices >= MAX_VOICES * 0.7 && pos && vol < 0.12) return null;
+  const g = c.createGain();
+  g.gain.value = vol;
+  let node: AudioNode = inNode;
+  node.connect(g); node = g;
+  if (pos && d > 16) {
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = Math.max(2200, 18000 - d * 330); // air absorption
+    node.connect(lp); node = lp;
+  }
+  if (pan) { const p = c.createStereoPanner(); p.pan.value = pan; node.connect(p); node = p; }
   node.connect(bus[o.bus ?? 'sfx']!);
-  const rv = o.reverb ?? (o.pos ? 0.6 : 0.25);
-  if (rv > 0 && reverbIn) { const s = c.createGain(); s.gain.value = rv; node.connect(s).connect(reverbIn); }
+  const rv = (o.reverb ?? (pos ? 0.5 : 0.2)) * (pos ? Math.min(1.4, 0.6 + d / 25) : 1);
+  if (rv > 0.05 && reverbIn) { const s = c.createGain(); s.gain.value = rv; node.connect(s).connect(reverbIn); }
+  voices++;
+  src.onended = () => { voices--; try { g.disconnect(); } catch { /* ok */ } };
+  void t; void dur;
   return g;
 }
 
@@ -136,14 +182,14 @@ function sample(name: string, o: PlayOpts = {}) {
   s.buffer = list[Math.floor(Math.random() * list.length)];
   const j = o.jitter ?? 0.08;
   s.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * j);
-  if (!route(s, o, t)) return true;
+  if (!route(s, s, o, t, s.buffer.duration)) return true;
   s.start(t);
   return true;
 }
 
 // ---------- synthesized fallbacks / procedural layers ----------
 function tone(freq: number, dur: number, type: OscillatorType, vol: number, slide = 0, o: PlayOpts = {}) {
-  if (!ctx || muted) return;
+  if (!ctx || muted || !(vol > 0.0001)) return;
   const t = ctx.currentTime + (o.delay ?? 0);
   const osc = ctx.createOscillator(), env = ctx.createGain();
   osc.type = type;
@@ -153,7 +199,7 @@ function tone(freq: number, dur: number, type: OscillatorType, vol: number, slid
   env.gain.exponentialRampToValueAtTime(vol, t + 0.008);
   env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(env);
-  if (!route(env, { ...o, vol: 1 }, t)) return;
+  if (!route(osc, env, { ...o, vol: 1 }, t, dur)) return;
   osc.start(t); osc.stop(t + dur + 0.02);
 }
 
@@ -169,7 +215,7 @@ function noiseSrc() {
 }
 /** Filtered noise burst with a frequency sweep: whooshes, crunches, thumps. */
 function noise(dur: number, vol: number, f0: number, f1 = f0, type: BiquadFilterType = 'bandpass', q = 1, o: PlayOpts = {}) {
-  if (!ctx || muted) return;
+  if (!ctx || muted || !(vol > 0.0001)) return;
   const t = ctx.currentTime + (o.delay ?? 0);
   const s = noiseSrc(), f = ctx.createBiquadFilter(), env = ctx.createGain();
   f.type = type; f.Q.value = q;
@@ -178,7 +224,7 @@ function noise(dur: number, vol: number, f0: number, f1 = f0, type: BiquadFilter
   env.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.2));
   env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f).connect(env);
-  if (!route(env, { ...o, vol: 1 }, t)) return;
+  if (!route(s, env, { ...o, vol: 1 }, t, dur)) return;
   s.start(t); s.stop(t + dur + 0.05);
 }
 
@@ -211,6 +257,7 @@ function stopRiser() {
 let amb: { nodes: AudioScheduledSourceNode[]; g: GainNode } | null = null;
 export function startAmbience(map: string) {
   stopAmbience();
+  ambMap = map;
   if (!ctx) return;
   const t = ctx.currentTime, g = ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(1, t, 1.2);
   g.connect(bus.amb!);
@@ -231,6 +278,7 @@ export function startAmbience(map: string) {
   amb = { nodes, g };
 }
 export function stopAmbience() {
+  ambMap = '';
   if (!amb || !ctx) return;
   const a = amb; amb = null;
   a.g.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
