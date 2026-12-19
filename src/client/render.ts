@@ -359,6 +359,7 @@ export class Renderer {
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.sun, this.sun.target);
 
+    this.realMap = !!real;
     if (real) this.world.add(real.scene.clone());
     // Ground
     if (!real) {
@@ -716,6 +717,8 @@ export class Renderer {
     m.scale.setScalar((0.6 + Math.random() * 0.5) * k);
     m.rotation.z = Math.random() * Math.PI * 2;
     let placed = false;
+    // photo-real maps: collision boxes don't match the rock/prop meshes, so never stick splats to them (they'd float)
+    if (y > 0.15 && this.realMap) return;
     if (y > 0.15) {
       for (const w of g.walls) {
         const hx = w.w / 2 + 0.2, hz = w.d / 2 + 0.2;
@@ -761,6 +764,7 @@ export class Renderer {
   }
   hurt = 0;
   /** Positions at the previous sim tick, for interpolating between fixed 30 Hz steps. */
+  realMap = false;
   prevPos = new Map<number, [number, number, number]>();
   alpha = 1;
   interp = false;
@@ -1117,8 +1121,8 @@ function lumpy(r: number) {
   g.computeVertexNormals();
   return g;
 }
-const SNOW_GEO = lumpy(0.24);
-const SNOW_BIG = lumpy(0.34);
+const SNOW_GEO = lumpy(0.15);
+const SNOW_BIG = lumpy(0.22);
 const POWDER = new THREE.Color(0xf2f6ff);
 const CHUNK = new THREE.Color(0xdfe8f2);
 let _snowMat: THREE.MeshStandardMaterial | null = null;
@@ -1127,26 +1131,29 @@ function snowMat() {
     const tl = new THREE.TextureLoader(), base = (import.meta.env.BASE_URL || './') + 'textures/';
     const map = tl.load(base + 'snow_diff.jpg'); map.colorSpace = THREE.SRGBColorSpace;
     const nor = tl.load(base + 'snow_nor.jpg');
-    _snowMat = new THREE.MeshStandardMaterial({ map, normalMap: nor, normalScale: new THREE.Vector2(1.4, 1.4), color: 0xf6f9ff, roughness: 0.85, metalness: 0 });
+    _snowMat = new THREE.MeshStandardMaterial({ map, normalMap: nor, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xffffff, roughness: 0.75, metalness: 0, emissive: 0xdde8ff, emissiveIntensity: 0.35 });
   }
   return _snowMat;
 }
-const SPLAT_GEO = (() => {
-  // irregular blob outline
-  const sh = new THREE.Shape();
-  const n = 18;
-  for (let i = 0; i <= n; i++) {
-    const a = (i / n) * Math.PI * 2, r = 0.32 * (0.75 + 0.35 * Math.abs(Math.sin(i * 2.7)) + (i % 3 === 0 ? 0.25 : 0));
-    if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  const g = new THREE.ShapeGeometry(sh);
-  const uv = g.attributes.uv as THREE.BufferAttribute, p = g.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) + 0.5, p.getY(i) + 0.5);
-  return g;
-})();
+const SPLAT_GEO = new THREE.PlaneGeometry(0.9, 0.9);
 let _splatMat: THREE.MeshStandardMaterial | null = null;
+/** Soft powdery snow splat drawn procedurally: dense core, ragged edge, scattered flecks, alpha falloff. */
+function splatTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d')!;
+  const blob = (cx: number, cy: number, r: number, a: number) => {
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.55, `rgba(250,252,255,${a * 0.85})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+  };
+  blob(128, 128, 70, 1);
+  for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2, d = 30 + Math.random() * 45; blob(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 18 + Math.random() * 26, 0.9); }
+  for (let i = 0; i < 90; i++) { const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 62; blob(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 2 + Math.random() * 5, 0.8); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 function splatMat() {
-  if (!_splatMat) { const sm = snowMat(); _splatMat = new THREE.MeshStandardMaterial({ map: sm.map, normalMap: sm.normalMap, color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); }
+  if (!_splatMat) { const sm = snowMat(); _splatMat = new THREE.MeshStandardMaterial({ map: splatTexture(), normalMap: sm.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), color: 0xffffff, emissive: 0xdde8ff, emissiveIntensity: 0.25, roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); }
   return _splatMat;
 }
 const SHADOW_GEO = new THREE.CircleGeometry(0.35, 14);
