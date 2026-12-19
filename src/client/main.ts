@@ -382,6 +382,8 @@ function frame(now: number) {
   while (acc >= TICK) {
     acc -= TICK;
     const input: Input = controls.enabled && !ended ? controls.read(assistTarget) : { mx: 0, mz: 0, aim: controls.yaw, pitch: 0.2, fire: false, dash: false, special: false };
+    // throw toward whatever is under the crosshair (computed by the renderer each frame)
+    input.aim = renderer.aimYaw; input.pitch = renderer.aimPitch;
     if (online) {
       if (online.readyState === WebSocket.OPEN) {
         online.send(JSON.stringify({ t: 'in', i: packInput(input) }));
@@ -402,6 +404,7 @@ function frame(now: number) {
   void lastSnapAt;
   renderer.render(game, dt, controls.yaw, controls.pitch);
   renderer.drawMinimap(minimapCtx, game, controls.yaw);
+  $('crosshair').classList.toggle('lock', renderer.aimLocked);
   updateHud(game);
 }
 
@@ -420,4 +423,7 @@ loadAssets((p) => ($('load-note').textContent = `Loading robots… ${Math.round(
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+if (location.search.includes('debug')) {
+  (window as unknown as Record<string, unknown>).__dbg = { get game() { return game; }, get meId() { return meId; }, renderer, controls };
 }

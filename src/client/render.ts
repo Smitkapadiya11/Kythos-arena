@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { HALF } from '../shared/maps';
 import { ROBOTS } from '../shared/robots';
-import { type Game, launch, GRAVITY, LAUNCH_Y, inRect } from '../shared/sim';
+import { type Game, launch, GRAVITY, LAUNCH_Y, inRect, pitchFor, throwRange } from '../shared/sim';
 import type { GameEvent, Robot, Wall } from '../shared/types';
 import { makeProp, makeRig, rigEvents, updateRig, type RobotRig } from './assets';
 
@@ -10,7 +11,8 @@ export const TEAM_COLORS = [0x2ee6ff, 0xff3aa8];
 const ME_COLOR = 0x5aff7a;
 const FOE_COLOR = 0xff4a3a;
 
-interface Particle { m: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grav: number }
+interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; grav: number; size: number; color: THREE.Color }
+const MAXP = 700;
 
 interface RobotView {
   rig: RobotRig;
@@ -52,7 +54,9 @@ export class Renderer {
   tempWalls: THREE.Object3D[] = [];
   tempKey = '';
   wallMeshes: THREE.Object3D[] = [];
+  colBoxes: { x0: number; x1: number; z0: number; z1: number; h: number }[] = [];
   particles: Particle[] = [];
+  pmesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), MAXP);
   arc: THREE.Line;
   arcMat: THREE.LineBasicMaterial;
   landRing: THREE.Mesh;
@@ -66,6 +70,7 @@ export class Renderer {
   warnMarks: { m: THREE.Mesh; until: number }[] = [];
   clock = 0;
   sun!: THREE.DirectionalLight;
+  aimYaw = 0; aimPitch = 0.3; aimLocked = false;
   camYaw = 0;
   camPitch = -0.18;
   camTarget = new THREE.Vector3();
@@ -87,6 +92,10 @@ export class Renderer {
     this.camera = new THREE.PerspectiveCamera(68, 1, 0.1, 400);
     this.labels = labels;
     this.scene.add(this.world);
+    this.pmesh.frustumCulled = false; this.pmesh.count = 0;
+    this.pmesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.pmesh.setColorAt(0, new THREE.Color());
+    this.scene.add(this.pmesh);
     this.arcMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false });
     this.arc = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 48 }, () => new THREE.Vector3())), this.arcMat);
     this.arc.frustumCulled = false;
@@ -247,6 +256,71 @@ export class Renderer {
       this.world.add(vent);
     }
     this.decorate(g);
+    this.colBoxes = g.walls.map((w) => ({ x0: w.x - w.w / 2, x1: w.x + w.w / 2, z0: w.z - w.d / 2, z1: w.z + w.d / 2, h: w.h }));
+    const F = HALF + 0.8;
+    this.colBoxes.push({ x0: -F, x1: F, z0: HALF, z1: F, h: 1.6 }, { x0: -F, x1: F, z0: -F, z1: -HALF, h: 1.6 }, { x0: HALF, x1: F, z0: -F, z1: F, h: 1.6 }, { x0: -F, x1: -HALF, z0: -F, z1: F, h: 1.6 });
+    this.batchStatic();
+  }
+
+  /** Distance along a ray to the first wall box, or Infinity. */
+  rayWalls(o: THREE.Vector3, d: THREE.Vector3, far: number) {
+    let best = far;
+    for (const b of this.colBoxes) {
+      let t0 = 0, t1 = best;
+      const ax: [number, number, number, number][] = [[o.x, d.x, b.x0, b.x1], [o.y, d.y, 0, b.h], [o.z, d.z, b.z0, b.z1]];
+      let ok = true;
+      for (const [p, v, lo, hi] of ax) {
+        if (Math.abs(v) < 1e-8) { if (p < lo || p > hi) { ok = false; break; } continue; }
+        let ta = (lo - p) / v, tb = (hi - p) / v;
+        if (ta > tb) [ta, tb] = [tb, ta];
+        t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+        if (t0 > t1) { ok = false; break; }
+      }
+      if (ok && t0 < best) best = t0;
+    }
+    return best;
+  }
+
+  /** Merge every static mesh of the map into one mesh per material (hundreds of draw calls -> a few dozen). */
+  batchStatic() {
+    const skip = new Set<THREE.Object3D>();
+    for (const p of this.pickups) p.traverse((o) => skip.add(o));
+    this.world.updateMatrixWorld(true);
+    const groups = new Map<string, { mat: THREE.Material; cast: boolean; recv: boolean; geos: THREE.BufferGeometry[]; uv: boolean }>();
+    const victims: THREE.Mesh[] = [];
+    this.world.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || skip.has(m) || Array.isArray(m.material) || (m.material as THREE.Material).type === 'ShaderMaterial') return;
+      const mat = m.material as THREE.MeshStandardMaterial;
+      const uv = !!(mat.map || mat.emissiveMap);
+      const key = mat.uuid + (m.castShadow ? 'c' : '') + (m.receiveShadow ? 'r' : '');
+      const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+      const g = new THREE.BufferGeometry();
+      for (const name of uv ? ['position', 'normal', 'uv'] : ['position', 'normal']) {
+        const a = src.getAttribute(name);
+        if (!a) return;
+        const n = a.itemSize, arr = new Float32Array(a.count * n);
+        for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) arr[i * n + k] = a.getComponent(i, k);
+        g.setAttribute(name, new THREE.BufferAttribute(arr, n));
+      }
+      g.applyMatrix4(m.matrixWorld);
+      let e = groups.get(key);
+      if (!e) { e = { mat, cast: m.castShadow, recv: m.receiveShadow, geos: [], uv }; groups.set(key, e); }
+      e.geos.push(g);
+      victims.push(m);
+    });
+    for (const m of victims) m.parent?.remove(m);
+    for (const { mat, cast, recv, geos } of groups.values()) {
+      for (let i = 0; i < geos.length; i += 400) {
+        const merged = mergeGeometries(geos.slice(i, i + 400), false);
+        if (!merged) continue;
+        merged.computeBoundingSphere();
+        const mesh = new THREE.Mesh(merged, mat);
+        mesh.castShadow = cast; mesh.receiveShadow = recv;
+        mesh.matrixAutoUpdate = false;
+        this.world.add(mesh);
+      }
+    }
   }
 
   /** Build a wall from Blender props, scaled to the collision box; long walls are tiled. */
@@ -391,15 +465,12 @@ export class Renderer {
   }
 
   burst(x: number, y: number, z: number, color: number, n: number, sp: number, grav = 18) {
-    if (this.particles.length > 500) return;
-    const m = mat(color, color);
+    if (this.particles.length > MAXP - 20) return;
+    const col = new THREE.Color(color).multiplyScalar(1.6);
     for (let i = 0; i < n; i++) {
-      const p = new THREE.Mesh(PGEO, m);
-      p.position.set(x, y, z);
-      const a = Math.random() * Math.PI * 2, s = sp * (0.4 + Math.random() * 0.6);
+      const a = Math.random() * Math.PI * 2, sv = sp * (0.4 + Math.random() * 0.6);
       const life = 0.4 + Math.random() * 0.4;
-      this.world.add(p);
-      this.particles.push({ m: p, vx: Math.cos(a) * s, vy: Math.random() * sp, vz: Math.sin(a) * s, life, max: life, grav });
+      this.particles.push({ x, y, z, vx: Math.cos(a) * sv, vy: Math.random() * sp, vz: Math.sin(a) * sv, life, max: life, grav, size: 0.18, color: col });
     }
   }
 
@@ -411,6 +482,57 @@ export class Renderer {
     const fwd = v.vx * ca + v.vz * sa;
     const left = v.vx * sa - v.vz * ca;
     updateRig(v.rig, dt, fwd, left, v.windup);
+  }
+
+  /**
+   * What you aim at is what you hit: cast a ray through the crosshair, find the enemy,
+   * wall or ground under it, then pick the throw direction and lob angle that land there.
+   */
+  computeAim(g: Game, me: Robot | undefined, mv: RobotView | undefined) {
+    if (!me || !mv) return;
+    const o = this.camera.position;
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    let best = 80, locked = false, target: RobotView | null = null;
+    // enemies as upright cylinders (radius 0.7, height 2.1)
+    for (const r of g.robots.values()) {
+      if (!r.alive || r.id === me.id || !g.isEnemy(me, r)) continue;
+      const v = this.robots.get(r.id);
+      if (!v || !v.rig.root.visible) continue;
+      const px = o.x - v.dx, pz = o.z - v.dz;
+      const a = dir.x * dir.x + dir.z * dir.z, b = 2 * (px * dir.x + pz * dir.z), c = px * px + pz * pz - 0.7 * 0.7;
+      const disc = b * b - 4 * a * c;
+      if (disc < 0 || a < 1e-6) continue;
+      const t = (-b - Math.sqrt(disc)) / (2 * a);
+      const y = o.y + dir.y * t;
+      if (t > 0 && t < best && y > 0 && y < 2.3) { best = t; locked = true; target = v; }
+    }
+    const wd = this.rayWalls(o, dir, best);
+    if (wd < best) { best = wd; locked = false; target = null; }
+    if (dir.y < -1e-3) { const tg = -o.y / dir.y; if (tg < best) { best = tg; locked = false; target = null; } }
+    let px = o.x + dir.x * best, pz = o.z + dir.z * best;
+    const sx = mv.dx, sz = mv.dz;
+    const d = Math.hypot(px - sx, pz - sz);
+    if (d < 1.2) { this.aimYaw = this.camYaw; this.aimPitch = -0.1; this.aimLocked = false; return; }
+    this.aimYaw = Math.atan2(pz - sz, px - sx);
+    const c = me.freeCharges > 0 ? 1 : me.charging ? me.charge : 0;
+    const launchOff = ROBOTS[me.type].radius + 0.3;
+    // sky or beyond reach: lob as far as the camera pitch suggests
+    if (best >= 80) this.aimPitch = Math.max(-0.3, Math.min(0.9, this.camPitch + 0.42));
+    else this.aimPitch = pitchFor(Math.max(0.5, d - launchOff), c);
+    // Locked on an enemy: lead the shot by its velocity over the flight time (arcade aim help).
+    if (target) {
+      px = target.dx; pz = target.dz;
+      for (let i = 0; i < 3; i++) {
+        const dd = Math.max(0.5, Math.hypot(px - sx, pz - sz) - launchOff);
+        const p = pitchFor(dd, c);
+        const ft = throwRange(c, p).time * 0.9;
+        px = target.dx + target.vx * ft; pz = target.dz + target.vz * ft;
+        this.aimPitch = p;
+      }
+      this.aimYaw = Math.atan2(pz - sz, px - sx);
+    }
+    this.aimLocked = locked;
   }
 
   render(g: Game, dt: number, yaw: number, pitch: number) {
@@ -472,11 +594,9 @@ export class Renderer {
       ov.glow.position.copy(ov.m.position);
       ov.shadow.position.set(ov.x, 0.04, ov.z);
       ov.shadow.scale.setScalar(Math.max(0.4, 1 - ov.y * 0.12));
-      if (this.particles.length < 450 && Math.random() < 0.6) {
-        const p = new THREE.Mesh(TRAIL_GEO, ov.m.material as THREE.Material);
-        p.position.copy(ov.m.position);
-        this.world.add(p);
-        this.particles.push({ m: p, vx: 0, vy: 0, vz: 0, life: 0.25, max: 0.25, grav: 0 });
+      if (this.particles.length < MAXP - 60) {
+        const mc = (ov.m.material as THREE.MeshStandardMaterial).color;
+        this.particles.push({ x: ov.x, y: ov.y, z: ov.z, vx: 0, vy: 0, vz: 0, life: 0.28, max: 0.28, grav: 0, size: 0.3, color: mc.clone().multiplyScalar(1.4) });
       }
     }
     for (const [id, ov] of this.orbs) if (!oseen.has(id)) { this.world.remove(ov.m, ov.glow, ov.shadow); this.orbs.delete(id); }
@@ -509,20 +629,31 @@ export class Renderer {
 
     this.particles = this.particles.filter((p) => {
       p.life -= dt;
-      if (p.life <= 0) { this.world.remove(p.m); return false; }
+      if (p.life <= 0) return false;
       p.vy -= p.grav * dt;
-      p.m.position.x += p.vx * dt; p.m.position.y = Math.max(0.05, p.m.position.y + p.vy * dt); p.m.position.z += p.vz * dt;
-      p.m.scale.setScalar(p.life / p.max);
+      p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt;
       return true;
     });
+    {
+      const mtx = new THREE.Matrix4();
+      const n = Math.min(MAXP, this.particles.length);
+      for (let i = 0; i < n; i++) {
+        const p = this.particles[i], sc = p.size * (p.life / p.max);
+        mtx.makeScale(sc, sc, sc).setPosition(p.x, p.y, p.z);
+        this.pmesh.setMatrixAt(i, mtx);
+        this.pmesh.setColorAt(i, p.color);
+      }
+      this.pmesh.count = n;
+      this.pmesh.instanceMatrix.needsUpdate = true;
+      if (this.pmesh.instanceColor) this.pmesh.instanceColor.needsUpdate = true;
+    }
 
     // Throw arc preview
     const mv = me ? this.robots.get(me.id) : undefined;
     if (me && me.alive && mv) {
       const c = me.freeCharges > 0 ? 1 : me.charging ? me.charge : 0;
-      const ip = Math.max(-0.3, Math.min(0.9, pitch + 0.42));
-      const l = launch(c, ip);
-      const ca = Math.cos(yaw), sa = Math.sin(yaw);
+      const l = launch(c, this.aimPitch);
+      const ca = Math.cos(this.aimYaw), sa = Math.sin(this.aimYaw);
       const sx = mv.dx + ca * 0.9, sz = mv.dz + sa * 0.9;
       const pos = this.arc.geometry.attributes.position as THREE.BufferAttribute;
       let lx = sx, lz = sz, landed = false;
@@ -554,8 +685,8 @@ export class Renderer {
     const back = fwd.clone().negate();
     this.ray.set(pivot, back);
     this.ray.far = dist + 0.3;
-    const hits = this.ray.intersectObjects(this.wallMeshes, true);
-    if (hits.length) dist = Math.max(0.8, hits[0].distance - 0.3);
+    const hd = this.rayWalls(pivot, back, dist + 0.3);
+    if (hd < dist + 0.3) dist = Math.max(0.8, hd - 0.3);
     this.camDist += (dist - this.camDist) * Math.min(1, dt * (dist < this.camDist ? 30 : 5));
     const camPos = pivot.clone().addScaledVector(back, this.camDist);
     camPos.y = Math.max(0.4, camPos.y + 0.35);
@@ -564,6 +695,7 @@ export class Renderer {
     camPos.y += (Math.random() - 0.5) * this.shake * 0.4;
     this.camera.position.copy(camPos);
     this.camera.lookAt(pivot.clone().addScaledVector(fwd, 12));
+    this.computeAim(g, me, mv);
 
     // Shadow camera follows the player
     this.sun.position.set(this.camTarget.x - 18, 40, this.camTarget.z + 12);
@@ -619,8 +751,6 @@ export class Renderer {
   }
 }
 
-const PGEO = new THREE.BoxGeometry(0.16, 0.16, 0.16);
-const TRAIL_GEO = new THREE.SphereGeometry(0.12, 6, 4);
 const ORB_GEO = new THREE.SphereGeometry(0.26, 16, 10);
 const ORB_BIG = new THREE.SphereGeometry(0.38, 16, 10);
 const SHADOW_GEO = new THREE.CircleGeometry(0.35, 14);

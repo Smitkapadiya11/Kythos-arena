@@ -108,6 +108,7 @@ table.sb .tag { font-size: 10px; opacity: .6; margin-left: 4px; }
 #crosshair i { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px #000; }
 #crosshair svg { width: 40px; height: 40px; transform: rotate(-90deg); }
 #crosshair circle { fill: none; stroke: #ffd04a; stroke-width: 3; stroke-dasharray: 100.5; stroke-dashoffset: 100.5; filter: drop-shadow(0 0 2px #000); }
+#crosshair.lock i { background: #ff4a4a; width: 10px; height: 10px; margin: -5px 0 0 -5px; box-shadow: 0 0 6px #ff4a4a; }
 #hitmark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 26px; font-weight: 900; color: #ff4a3a; opacity: 0; text-shadow: 0 0 4px #000; transition: opacity .15s; }
 #hitmark.on { opacity: 1; transition: none; }
 #lock-hint { position: absolute; left: 50%; top: 60%; transform: translateX(-50%); background: #000a; padding: 8px 14px; border-radius: 10px; font-weight: 700; display: none; }

@@ -4,8 +4,8 @@ import type { Difficulty, Input, Robot } from './types';
 
 const DIFF: Record<Difficulty, { react: number; aimErr: number; dodge: number; lead: number; special: number }> = {
   easy: { react: 0.6, aimErr: 0.22, dodge: 0.15, lead: 0.2, special: 0.2 },
-  normal: { react: 0.3, aimErr: 0.1, dodge: 0.45, lead: 0.7, special: 0.6 },
-  hard: { react: 0.12, aimErr: 0.035, dodge: 0.85, lead: 1, special: 1 },
+  normal: { react: 0.35, aimErr: 0.15, dodge: 0.45, lead: 0.6, special: 0.6 },
+  hard: { react: 0.2, aimErr: 0.08, dodge: 0.8, lead: 0.85, special: 1 },
 };
 
 

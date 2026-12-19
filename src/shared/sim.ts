@@ -11,7 +11,7 @@ export const DASH_CD = 2.5;
 export const SPECIAL_CD = 8;
 export const MATCH_TIME = 300;
 export const GRAVITY = 9;
-export const ORB_HIT_R = 0.35;
+export const ORB_HIT_R = 0.5;
 
 export const MODE_INFO: Record<ModeId, { name: string; blurb: string; limit: number; size: number }> = {
   tdm: { name: 'Team Deathmatch', blurb: '5 vs 5, first team to 30 kills', limit: 30, size: 10 },
@@ -22,7 +22,7 @@ export const MODE_INFO: Record<ModeId, { name: string; blurb: string; limit: num
 export const LAUNCH_Y = 1.6;
 export function orbParams(charge: number, over: boolean) {
   const c = Math.max(0, Math.min(1, charge));
-  return { speed: 17 + 11 * c, dmg: (30 + 25 * c) * (over ? 2 : 1) };
+  return { speed: 21 + 11 * c, dmg: (30 + 25 * c) * (over ? 2 : 1) };
 }
 export function clampPitch(p: number) {
   return Math.max(-0.3, Math.min(0.9, isFinite(p) ? p : 0.2));
@@ -41,13 +41,14 @@ export function throwRange(charge: number, pitch: number) {
 }
 /** Flattest pitch that lands at distance d (or the max-range pitch if out of reach). */
 export function pitchFor(d: number, charge: number) {
-  let best = 0.7, bestErr = Infinity;
-  for (let p = -0.25; p <= 0.85; p += 0.025) {
-    const err = Math.abs(throwRange(charge, p).range - d);
-    if (err < bestErr - 0.01) { bestErr = err; best = p; }
-    if (err < 0.4) return p;
+  let lo = -0.3, hi = 0.75;
+  if (throwRange(charge, hi).range <= d) return hi;
+  if (throwRange(charge, lo).range >= d) return lo;
+  for (let i = 0; i < 18; i++) {
+    const mid = (lo + hi) / 2;
+    if (throwRange(charge, mid).range < d) lo = mid; else hi = mid;
   }
-  return best;
+  return (lo + hi) / 2;
 }
 
 export function rnd(a: number, b: number) {
@@ -356,16 +357,6 @@ export class Game {
     outer: for (const o of this.orbs) {
       o.vy -= GRAVITY * dt;
       o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
-      if (o.y <= 0 || Math.abs(o.x) > HALF || Math.abs(o.z) > HALF) {
-        this.emit({ kind: 'splash', x: o.x, z: o.z, s: o.big ? 'big' : '' });
-        continue;
-      }
-      for (const w of this.walls) {
-        if (o.y < w.h && inRect(o.x, o.z, w, 0.15)) {
-          this.emit({ kind: 'splash', x: o.x, z: o.z, s: o.big ? 'big' : '' });
-          continue outer;
-        }
-      }
       for (const r of this.robots.values()) {
         if (!r.alive || r.id === o.owner || r.team === o.team) continue;
         const rad = ROBOTS[r.type].radius;
@@ -376,6 +367,16 @@ export class Game {
           r.vx += (o.vx / sp) * 4; r.vz += (o.vz / sp) * 4;
           this.emit({ kind: 'hit', x: o.x, z: o.z, a: o.owner, b: r.id, s: String(Math.round(o.dmg)) });
           this.damage(r, owner, o.dmg);
+          continue outer;
+        }
+      }
+      if (o.y <= 0 || Math.abs(o.x) > HALF || Math.abs(o.z) > HALF) {
+        this.emit({ kind: 'splash', x: o.x, z: o.z, s: o.big ? 'big' : '' });
+        continue;
+      }
+      for (const w of this.walls) {
+        if (o.y < w.h && inRect(o.x, o.z, w, 0.15)) {
+          this.emit({ kind: 'splash', x: o.x, z: o.z, s: o.big ? 'big' : '' });
           continue outer;
         }
       }
