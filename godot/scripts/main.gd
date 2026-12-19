@@ -47,6 +47,10 @@ func _ready() -> void:
 			print("SMOKE OK fighters=%d time=%.1f" % [match_node.sim.fighters.size(), match_node.sim.time])
 			get_tree().quit())
 
+func _exit_tree() -> void:
+	if showcase_env and showcase_env.get_parent() == null:
+		showcase_env.free()
+
 # ---------------- quality ----------------
 func _apply_quality() -> void:
 	var vp := get_viewport()

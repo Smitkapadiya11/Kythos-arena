@@ -611,7 +611,7 @@ func _render(dt: float, real_dt: float) -> void:
 			var near: bool = dcam < 18.0 or f.id == aim_target
 			v.label.visible = show and near and f.alive
 			if v.hpbar:
-				v.hpbar.visible = show and f.alive and (near or f.hp < f.max_hp) and dcam < 30.0
+				v.hpbar.visible = show and f.alive and (near or f.hp < f.max_hp) and dcam < 30.0 and dcam > 3.5
 	# snowballs
 	var seen := {}
 	for o in sim.orbs:
