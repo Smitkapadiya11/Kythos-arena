@@ -169,6 +169,41 @@ export interface RobotRig {
   slideLo: THREE.AnimationAction; slideUp: THREE.AnimationAction;
   air: number; slideW: number;
   throwT: number; hitT: number; dashT: number; dead: boolean;
+  // procedural layer
+  bones: { pelvis?: THREE.Object3D; spine: THREE.Object3D[]; head?: THREE.Object3D };
+  twist: number; lean: number; roll: number; back: number; prevYaw: number;
+  phase: number; prevPhase: number; contacts: [number, number]; moveW: number; stepped: number;
+}
+
+/** Phases (0..1) of the Run cycle where each foot is planted, found by sampling foot height. */
+const contactCache = new Map<string, [number, number]>();
+function footContacts(type: RobotId, tpl: Template): [number, number] {
+  const hit = contactCache.get(type);
+  if (hit) return hit;
+  const m = cloneSkinned(tpl.scene);
+  const mixer = new THREE.AnimationMixer(m);
+  const clip = tpl.clips.find((c) => c.name === 'Run');
+  const fl = m.getObjectByName('foot_l'), fr = m.getObjectByName('foot_r');
+  let res: [number, number] = [0, 0.5];
+  if (clip && fl && fr) {
+    const a = mixer.clipAction(clip); a.play();
+    const N = 48, yl: number[] = [], yr: number[] = [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < N; i++) {
+      a.time = (i / N) * clip.duration; mixer.update(0);
+      m.updateMatrixWorld(true);
+      yl.push(fl.getWorldPosition(v).y); yr.push(fr.getWorldPosition(v).y);
+    }
+    // planted = first sample after the foot reaches its lowest point (heel strike just before)
+    const strike = (y: number[]) => {
+      const lo = Math.min(...y), hi = Math.max(...y), th = lo + (hi - lo) * 0.12;
+      for (let i = 0; i < N; i++) if (y[i] <= th && y[(i - 1 + N) % N] > th) return i / N;
+      return y.indexOf(lo) / N;
+    };
+    res = [strike(yl), strike(yr)];
+  }
+  contactCache.set(type, res);
+  return res;
 }
 
 export function makeRig(type: RobotId, teamColor: number): RobotRig {
@@ -200,7 +235,13 @@ export function makeRig(type: RobotId, teamColor: number): RobotRig {
   const jumpLo = once(mixer.clipAction(sub(clip('Jump'), true, '_lo'))), jumpUp = once(mixer.clipAction(sub(clip('Jump'), false, '_up')));
   const slideLo = once(mixer.clipAction(sub(clip('Slide'), true, '_lo'))), slideUp = once(mixer.clipAction(sub(clip('Slide'), false, '_up')));
   mixer.update(Math.random() * 2);
-  return { root, model, teamMat, mixer, lower, upper, charge, throwA, dash, hit, death, jumpLo, jumpUp, slideLo, slideUp, air: 0, slideW: 0, throwT: 0, hitT: 0, dashT: 0, dead: false };
+  const spine = ['spine_01', 'spine_02', 'spine_03'].map((n) => model.getObjectByName(n)).filter(Boolean) as THREE.Object3D[];
+  return {
+    root, model, teamMat, mixer, lower, upper, charge, throwA, dash, hit, death, jumpLo, jumpUp, slideLo, slideUp,
+    air: 0, slideW: 0, throwT: 0, hitT: 0, dashT: 0, dead: false,
+    bones: { pelvis: model.getObjectByName('pelvis') ?? undefined, spine, head: model.getObjectByName('head') ?? undefined },
+    twist: 0, lean: 0, roll: 0, back: 0, prevYaw: 0, phase: 0, prevPhase: 0, contacts: footContacts(type, tpl), moveW: 0, stepped: 0,
+  };
 }
 
 function trigger(a: THREE.AnimationAction, speed = 1) {
@@ -210,17 +251,33 @@ function trigger(a: THREE.AnimationAction, speed = 1) {
 export const rigEvents = {
   throw(r: RobotRig) { trigger(r.throwA, 1.6); r.throwT = r.throwA.getClip().duration / 1.6; },
   hit(r: RobotRig) { trigger(r.hit, 1.4); r.hitT = r.hit.getClip().duration / 1.4; },
-  dash(r: RobotRig) { trigger(r.dash, 1); r.dashT = 0.32; },
-  death(r: RobotRig) { r.dead = true; trigger(r.death, 1.1); },
+  dash(r: RobotRig) { trigger(r.dash, 1.5); r.dashT = 0.34; },
+  death(r: RobotRig) { r.dead = true; trigger(r.death, 1.15); },
   respawn(r: RobotRig) { r.dead = false; r.death.stop(); r.hit.stop(); r.dash.stop(); r.throwA.stop(); },
 };
 
+const RUN_STRIDE = 1.93; // metres covered by one mocap Run cycle
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _up = new THREE.Vector3(), _ax = new THREE.Vector3();
+/** Rotate a bone about an axis given in world space, around its own pivot. */
+function turnBone(b: THREE.Object3D, worldAxis: THREE.Vector3, ang: number) {
+  if (!b.parent || Math.abs(ang) < 1e-4) return;
+  b.parent.getWorldQuaternion(_q2);
+  _ax.copy(worldAxis).applyQuaternion(_q2.invert()).normalize();
+  b.quaternion.premultiply(_q.setFromAxisAngle(_ax, ang));
+  b.updateMatrixWorld(true);
+}
+
 /**
- * Drive the rig: fwd/side are velocity in m/s relative to where the robot faces
+ * Drive the rig: fwd/side are velocity in m/s relative to where the fighter faces
  * (side > 0 = moving to its left), windup 0..1 while charging a throw.
+ *
+ * Locomotion is one motion-captured run cycle steered procedurally: the hips turn toward
+ * the direction of travel (or the cycle plays in reverse when backing up) while the spine
+ * counter-rotates so the chest and head keep facing the aim. That gives a natural run at
+ * any angle with no foot-sliding blends between separate strafe clips. On top: lean into
+ * acceleration, bank into turns, and keep the head stabilised on the target.
  */
-export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, windup: number, airborne = false, sliding = false) {
-  // jump / slide fade in fast, out a bit slower
+export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, windup: number, airborne = false, sliding = false, yaw = 0) {
   const airT = airborne ? 1 : 0, slT = sliding ? 1 : 0;
   if (airT && r.air < 0.05) { r.jumpLo.reset().play(); r.jumpUp.reset().play(); }
   if (slT && r.slideW < 0.05) { r.slideLo.reset().play(); r.slideUp.reset().play(); }
@@ -228,17 +285,19 @@ export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, wi
   r.slideW += (slT - r.slideW) * Math.min(1, dt * (slT ? 20 : 8));
   const special = Math.max(r.air, r.slideW);
   const sp = Math.hypot(fwd, side);
-  const move = Math.min(1, sp / 1.6);
-  const w: Record<Loco, number> = { Idle: 1 - move, Run: 0, Backpedal: 0, StrafeL: 0, StrafeR: 0 };
-  if (sp > 0.01) {
-    const f = fwd / sp, s = side / sp;
-    w.Run = Math.max(0, f) ** 2 * move;
-    w.Backpedal = Math.max(0, -f) ** 2 * move;
-    w.StrafeL = Math.max(0, s) ** 2 * move;
-    w.StrafeR = Math.max(0, -s) ** 2 * move;
-  }
-  // stride: one Run cycle covers ~4.4 m
-  const ts = THREE.MathUtils.clamp(sp / 4.4 / (1 / r.lower.Run.getClip().duration), 0.55, 1.9);
+  const move = THREE.MathUtils.smoothstep(sp, 0.15, 2.2);
+  r.moveW = move;
+  // direction of travel relative to facing: 0 = forward, +pi/2 = left
+  let theta = sp > 0.3 ? Math.atan2(side, fwd) : 0;
+  const backing = Math.abs(theta) > 1.95 ? 1 : 0; // beyond ~112 degrees: run backwards
+  r.back += (backing - r.back) * Math.min(1, dt * 8);
+  if (backing) theta = theta > 0 ? theta - Math.PI : theta + Math.PI;
+  const twistTarget = THREE.MathUtils.clamp(theta, -1.25, 1.25) * move * (1 - special);
+  r.twist += (twistTarget - r.twist) * Math.min(1, dt * 10);
+  const w: Record<Loco, number> = { Idle: 1 - move, Run: move, Backpedal: 0, StrafeL: 0, StrafeR: 0 };
+  // cadence: follow ground speed, compressed a little so sprinting legs don't blur
+  const runDur = r.lower.Run.getClip().duration;
+  const ts = THREE.MathUtils.clamp(Math.pow(Math.max(0.01, sp) / RUN_STRIDE * runDur, 0.8), 0.55, 1.85);
   r.throwT = Math.max(0, r.throwT - dt);
   r.hitT = Math.max(0, r.hitT - dt);
   r.dashT = Math.max(0, r.dashT - dt);
@@ -248,17 +307,12 @@ export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, wi
     const lw = w[n] * (1 - dead) * (1 - special);
     r.lower[n].setEffectiveWeight(lw);
     r.upper[n].setEffectiveWeight(lw * (1 - upperBusy));
-    r.lower[n].timeScale = r.upper[n].timeScale = n === 'Idle' ? 1 : ts;
   }
-  // keep all locomotion cycles in phase so blends don't scissor the legs
-  const runT = r.lower.Run.time / r.lower.Run.getClip().duration;
-  for (const n of ['Backpedal', 'StrafeL', 'StrafeR'] as const) {
-    const d = r.lower[n].getClip().duration;
-    r.lower[n].time = r.upper[n].time = runT * d;
-  }
+  const dir = r.back > 0.5 ? -1 : 1;
+  r.lower.Run.timeScale = r.upper.Run.timeScale = ts * dir;
   r.charge.setEffectiveWeight(r.throwT > 0 ? 0 : windup * (1 - dead));
   r.throwA.setEffectiveWeight(r.throwT > 0 ? 1 - dead : 0);
-  r.dash.setEffectiveWeight(r.dashT > 0 ? Math.min(1, r.dashT / 0.12) * 0.85 * (1 - dead) : 0);
+  r.dash.setEffectiveWeight(r.dashT > 0 ? Math.min(1, r.dashT / 0.1) * 0.8 * (1 - dead) : 0);
   r.hit.setEffectiveWeight(r.hitT > 0 ? 0.8 * (1 - dead) : 0);
   r.death.setEffectiveWeight(dead);
   const sw = (1 - dead);
@@ -267,6 +321,28 @@ export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, wi
   r.slideLo.setEffectiveWeight(r.slideW * sw);
   r.slideUp.setEffectiveWeight(r.slideW * (1 - upperBusy) * sw);
   r.mixer.update(dt);
+  r.prevPhase = r.phase;
+  r.phase = (r.lower.Run.time / runDur) % 1;
+
+  // ----- procedural layer on top of the mocap -----
+  if (dead || !r.bones.pelvis) return;
+  // bank into turns (yaw rate) and lean with speed / acceleration
+  let dYaw = yaw - r.prevYaw; r.prevYaw = yaw;
+  dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
+  const rollT = THREE.MathUtils.clamp(-dYaw / Math.max(dt, 1e-3) * 0.04, -0.22, 0.22) * move;
+  r.roll += (rollT - r.roll) * Math.min(1, dt * 6);
+  const leanT = (0.1 * move * (1 - r.back) - 0.05 * r.back * move) * (1 - special);
+  r.lean += (leanT - r.lean) * Math.min(1, dt * 5);
+  r.root.updateMatrixWorld(true);
+  _up.set(0, 1, 0);
+  const spines = r.bones.spine;
+  turnBone(r.bones.pelvis, _up, r.twist);
+  const per = -r.twist / Math.max(1, spines.length);
+  for (const b of spines) turnBone(b, _up, per);
+  // lean forward / bank sideways in the character's own frame
+  const fwdAx = new THREE.Vector3(0, 0, 1).applyQuaternion(r.root.getWorldQuaternion(_q2));
+  const rightAx = new THREE.Vector3().crossVectors(_up, fwdAx).normalize();
+  if (spines[0]) { turnBone(spines[0], rightAx, r.lean); turnBone(spines[0], fwdAx, r.roll); }
 }
 
 export function makeProp(name: string): THREE.Object3D | null {

@@ -8,7 +8,7 @@ import { applyRoster, applySnapshot, packInput, type ServerMsg } from '../shared
 import { BOT_NAMES, ROBOTS, ROBOT_IDS } from '../shared/robots';
 import { AMMO_MAX, Game, MODE_INFO, SPECIAL_CD, DASH_CD, TICK } from '../shared/sim';
 import type { Difficulty, GameEvent, Input, MapId, ModeId, Robot, RobotId } from '../shared/types';
-import { sfx, toggleMute, unlockAudio, muted, getVolume, setVolume } from './audio';
+import { sfx, toggleMute, unlockAudio, muted, getVolume, setVolume, setListener, chargeLevel, startAmbience, stopAmbience, lowHealth, announce } from './audio';
 import { Controls } from './input';
 import { Renderer } from './render';
 import { loadAssets, loadMap } from './assets';
@@ -153,7 +153,7 @@ function openSettings() {
   $('settings').classList.remove('hidden');
 }
 function playClicked() {
-  unlockAudio();
+  unlockAudio(); sfx.confirm();
   if (!lsGet('ss_howto')) {
     $('howto').classList.remove('hidden');
     $('howto-go').onclick = () => { lsSet('ss_howto', '1'); $('howto').classList.add('hidden'); startOffline(); };
@@ -222,6 +222,8 @@ function beginMatch() {
   $('hud').classList.remove('hidden');
   controls.enabled = true;
   flash(`${MAPS[game.map.id].name}`, 1800);
+  startAmbience(game.map.id);
+  if (!online) countdown();
 }
 
 // ---------- online ----------
@@ -273,6 +275,7 @@ function closeOnline() {
 }
 
 function toMenu() {
+  stopAmbience(); chargeLevel(0);
   closeOnline();
   ready = false;
   controls.releaseLock();
@@ -287,32 +290,82 @@ function toMenu() {
 }
 
 // ---------- events / feedback ----------
+const SURFACE: Record<string, string> = { rustyard: 'concrete', frostbyte: 'snow', neon: 'concrete', ruins: 'grass', magma: 'rock' };
+function posOf(id: number | undefined, e?: GameEvent) {
+  const r = id !== undefined ? game?.robots.get(id) : undefined;
+  if (r) return { x: r.x, y: r.y + 1.2, z: r.z };
+  return e ? { x: e.x, y: (e.y ?? 0) + 0.5, z: e.z } : undefined;
+}
+renderer.onStep = (r, k) => { if (game) sfx.step(SURFACE[game.map.id] ?? 'concrete', { x: r.x, y: r.y, z: r.z }, r.id === meId, k); };
+renderer.onLand = (r) => sfx.land({ x: r.x, y: r.y, z: r.z });
+
 function handleEvents(events: GameEvent[]) {
   if (!game) return;
   renderer.handleEvents(events, game);
   for (const e of events) {
     switch (e.kind) {
-      case 'throw': if (e.a === meId) sfx.throw(e.s === 'big'); break;
-      case 'hit':
-        if (e.a === meId || e.b === meId) sfx.hit(e.a === meId);
+      case 'throw': sfx.throw(e.s === 'big', posOf(e.a, e)); break;
+      case 'splash': sfx.splat({ x: e.x, y: e.y ?? 0, z: e.z }); break;
+      case 'hit': {
+        const tag = e.s ?? '';
+        sfx.hit(e.a === meId, e.b === meId, posOf(e.b, e), tag);
         if (e.a === meId) {
-          const hm = $('hitmark'), tag = e.s ?? '';
+          const hm = $('hitmark');
           hm.textContent = tag.includes('head') ? 'HEADSHOT' : tag.includes('air') ? 'AIR HIT' : '✕';
           hm.classList.toggle('big', tag.includes('head') || tag.includes('air'));
           hm.classList.add('on'); clearTimeout(hmTimer); hmTimer = window.setTimeout(() => hm.classList.remove('on'), tag.length > 3 ? 600 : 140);
+          damageNumber(e, tag);
         }
         break;
+      }
       case 'kill':
-        if (e.a === meId) { sfx.kill(); const me = game.robots.get(meId); flash(me && me.streak >= 3 ? `${me.streak} streak!` : 'Knockout!', 900); }
+        if (e.a === meId) {
+          const me = game.robots.get(meId);
+          const st = me?.streak ?? 1;
+          sfx.kill(st);
+          banner(st >= 5 ? 'UNSTOPPABLE' : st === 4 ? 'RAMPAGE' : st === 3 ? 'TRIPLE KNOCKOUT' : st === 2 ? 'DOUBLE KNOCKOUT' : 'KNOCKOUT', st >= 3 ? 'gold' : '');
+        }
         if (e.b === meId) sfx.death();
         break;
-      case 'pickup': if (e.a === meId) sfx.pickup(); break;
-      case 'dash': if (e.a === meId) sfx.dash(); break;
-      case 'special': if (e.a === meId) sfx.special(); break;
-      case 'splash': break;
-      case 'erupt': if (e.s === 'boom') sfx.erupt(); break;
+      case 'pickup': sfx.pickup(posOf(e.a, e)); break;
+      case 'dash': sfx.dash(posOf(e.a, e)); break;
+      case 'jump': sfx.jump(posOf(e.a, e)); break;
+      case 'special': sfx.special(posOf(e.a, e)); break;
+      case 'erupt': if (e.s === 'boom') sfx.erupt({ x: e.x, z: e.z }); break;
     }
   }
+}
+
+// ---------- live match feel: banners, damage numbers, countdown ----------
+let bannerTimer = 0;
+function banner(text: string, cls = '') {
+  const el = $('banner');
+  el.className = cls; el.textContent = text;
+  void el.offsetWidth; el.classList.add('show');
+  clearTimeout(bannerTimer); bannerTimer = window.setTimeout(() => el.classList.remove('show'), 1400);
+}
+function damageNumber(e: GameEvent, tag: string) {
+  const t = game?.robots.get(e.b!);
+  if (!t) return;
+  const p = renderer.project(t.x, t.y + 2.1, t.z);
+  if (!p) return;
+  const d = document.createElement('div');
+  d.className = 'dmg' + (tag.includes('head') ? ' head' : tag.includes('air') ? ' air' : '');
+  d.textContent = String(Math.round(Number(tag.split(' ')[0]) || 0));
+  d.style.left = `${p.x + (Math.random() * 30 - 15)}px`; d.style.top = `${p.y}px`;
+  $('labels').appendChild(d);
+  setTimeout(() => d.remove(), 900);
+}
+let countdownUntil = 0;
+function countdown() {
+  countdownUntil = performance.now() + 3200;
+  const el = $('countdown');
+  const steps = ['3', '2', '1', 'FIGHT!'];
+  steps.forEach((s, i) => setTimeout(() => {
+    el.textContent = s; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    if (i < 3) { sfx.tick(); announce(String(3 - i), String(3 - i)); } else { sfx.go(); announce('go', 'Fight!'); }
+    if (i === 3) setTimeout(() => (el.textContent = ''), 700);
+  }, i * 800));
 }
 
 let flashTimer = 0;
@@ -373,6 +426,7 @@ function updateHud(g: Game) {
   }
   if (me) {
     $('hp-fill').style.width = `${(me.hp / me.maxHp) * 100}%`;
+    $('vignette').style.opacity = me.alive ? String(Math.max(0, (0.45 - me.hp / me.maxHp) * 2)) : '0';
     $('shield-fill').style.width = `${(me.shield / me.maxHp) * 100}%`;
     $('hp-text').textContent = `${Math.ceil(me.hp)} / ${me.maxHp}${me.shield > 0 ? ` +${Math.ceil(me.shield)}` : ''}`;
     let pips = '';
@@ -401,7 +455,6 @@ function updateHud(g: Game) {
     if (showBoard) sb.innerHTML = boardHtml(g);
     $('ping').textContent = online ? `${pingMs} ms` : '';
   }
-  $('rotate').classList.toggle('hidden', !(controls.touch && innerWidth < innerHeight));
 }
 
 function showResults(g: Game) {
@@ -432,8 +485,9 @@ function frame(now: number) {
   if (dt > 0.25) dt = 0.25;
   if (!game || !ready) { if (!$('menu').classList.contains('hidden')) renderer.renderShowcase(dt); return; }
 
+  if (!online && performance.now() < countdownUntil) acc = 0;
   acc += dt;
-  while (acc >= TICK) {
+  while (acc >= TICK && !( !online && performance.now() < countdownUntil)) {
     acc -= TICK;
     const input: Input = controls.enabled && !ended ? controls.read(assistTarget) : { mx: 0, mz: 0, aim: controls.yaw, pitch: 0.2, fire: false, dash: false, special: false };
     // throw toward whatever is under the crosshair (computed by the renderer each frame)
@@ -457,6 +511,12 @@ function frame(now: number) {
   if (online && game.over === false && ended) { ended = false; hideResults(); controls.enabled = true; }
   void lastSnapAt;
   renderer.render(game, dt, controls.yaw, controls.pitch);
+  {
+    const c = renderer.camera, me = game.robots.get(meId);
+    setListener(c.position.x, c.position.y, c.position.z, Math.cos(renderer.camYaw), Math.sin(renderer.camYaw));
+    chargeLevel(me && me.alive && me.charging && !ended ? me.charge : 0);
+    if (me && me.alive) lowHealth(me.hp / me.maxHp);
+  }
   renderer.drawMinimap(minimapCtx, game, controls.yaw);
   $('crosshair').classList.toggle('lock', renderer.aimLocked);
   updateHud(game);
@@ -482,3 +542,34 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 if (location.search.includes('debug')) {
   (window as unknown as Record<string, unknown>).__dbg = { get game() { return game; }, get meId() { return meId; }, renderer, controls };
 }
+// menu hover ticks
+for (const id of ['menu', 'settings', 'howto']) {
+  $(id).addEventListener('pointerover', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (b && b !== lastHover) { lastHover = b; sfx.hover(); }
+  });
+}
+let lastHover: Element | null = null;
+addEventListener('pointerdown', () => unlockAudio(), { once: true });
+
+// ---------- phones: always full screen + landscape ----------
+const isPhone = matchMedia('(pointer: coarse)').matches;
+function goImmersive() {
+  if (!isPhone) return;
+  const d = document as Document & { webkitFullscreenElement?: Element };
+  const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+  const lock = () => { const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }; o?.lock?.('landscape').catch(() => {}); };
+  if (!document.fullscreenElement && !d.webkitFullscreenElement) {
+    const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen?.();
+    Promise.resolve(p).then(lock).catch(() => {});
+  } else lock();
+}
+// browsers only allow full screen from a tap, so ask on every tap until we have it
+addEventListener('pointerup', goImmersive);
+addEventListener('touchend', goImmersive);
+function checkOrientation() {
+  $('rotate').classList.toggle('hidden', !(isPhone && innerWidth < innerHeight));
+}
+addEventListener('resize', checkOrientation);
+screen.orientation?.addEventListener?.('change', checkOrientation);
+checkOrientation();

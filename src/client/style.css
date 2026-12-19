@@ -100,7 +100,11 @@ table.sb tr.me td { background: #ffd04a22; font-weight: 800; }
 table.sb .tag { font-size: 10px; opacity: .6; margin-left: 4px; }
 .team-h { font-weight: 800; margin: 8px 0 2px; }
 .team-h.t0 { color: #2ee6ff; } .team-h.t1 { color: #ff3aa8; }
-#rotate { position: fixed; bottom: 6px; left: 50%; transform: translateX(-50%); background: #000a; padding: 4px 10px; border-radius: 8px; font-size: 12px; pointer-events: none; }
+#rotate { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: radial-gradient(ellipse at center, #16213a, #070a14); font-family: var(--ui); text-align: center; padding: 20px; }
+#rotate b { font-family: var(--disp); font-weight: 400; font-size: 34px; letter-spacing: 2px; }
+#rotate span { color: #ffffffa0; font-size: 16px; }
+#rotate .phone { width: 54px; height: 92px; border: 4px solid var(--gold); border-radius: 12px; animation: turnPhone 1.8s ease-in-out infinite; margin-bottom: 14px; }
+@keyframes turnPhone { 0%, 20% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 
 /* third-person HUD */
 #minimap { position: absolute; top: 58px; left: max(10px, env(safe-area-inset-left)); width: 130px; height: 130px; border-radius: 12px; border: 2px solid #ffffff30; }
@@ -245,3 +249,25 @@ html.coarse .how-grid .t, body.touch .how-grid .t { display: block; } html.coars
   #hero-prev { left: 10px; top: 50%; } #hero-next { right: 10px; top: 50%; }
 }
 @media (max-height: 520px) { .online-btn:disabled { display: none; } .menu .note { font-size: 11px; } }
+
+/* ===== live match feel ===== */
+#hud { font-family: var(--ui); font-weight: 700; }
+#score, #timer { font-family: var(--disp); font-weight: 400; letter-spacing: 1.5px; font-size: 24px; background: linear-gradient(180deg, #0b1020d0, #0b1020a0); border: 1px solid #ffffff1c; }
+#timer { font-size: 22px; }
+#center-msg { font-family: var(--disp); font-weight: 400; letter-spacing: 3px; font-size: 40px; }
+#feed div { font-family: var(--ui); font-weight: 700; background: linear-gradient(90deg, transparent, #0b1020c0 20%); padding: 3px 10px 3px 24px; animation: feedIn .25s ease-out; }
+@keyframes feedIn { from { opacity: 0; transform: translateX(30px); } }
+.ability .lbl { font-family: var(--disp); font-weight: 400; font-size: 13px; letter-spacing: 1px; }
+#banner { position: absolute; top: 24%; left: 0; right: 0; text-align: center; font-family: var(--disp); font-size: clamp(34px, 6vw, 64px); letter-spacing: 4px; color: #fff;
+  text-shadow: 0 0 18px #ff4a3a, 0 3px 0 #000a; opacity: 0; transform: scale(1.6); pointer-events: none; }
+#banner.gold { color: var(--gold); text-shadow: 0 0 22px #ff9a2a, 0 3px 0 #000a; }
+#banner.show { animation: bannerIn 1.4s cubic-bezier(.2,1.4,.4,1) forwards; }
+@keyframes bannerIn { 0% { opacity: 0; transform: scale(1.8); } 12% { opacity: 1; transform: scale(1); } 80% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.95) translateY(-10px); } }
+#countdown { position: absolute; top: 34%; left: 0; right: 0; text-align: center; font-family: var(--disp); font-size: clamp(70px, 14vw, 150px); color: #fff; text-shadow: 0 0 30px #7fe3ff, 0 6px 0 #0008; pointer-events: none; }
+#countdown.pop { animation: cdPop .8s ease-out; }
+@keyframes cdPop { 0% { opacity: 0; transform: scale(2.2); } 18% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(.8); } }
+.dmg { position: absolute; transform: translate(-50%, -50%); font-family: var(--disp); font-size: 26px; color: #fff; text-shadow: 0 2px 0 #000, 0 0 8px #000; pointer-events: none; animation: dmgUp .9s ease-out forwards; }
+.dmg.head { color: var(--gold); font-size: 34px; }
+.dmg.air { color: var(--ice); font-size: 30px; }
+@keyframes dmgUp { 0% { opacity: 0; transform: translate(-50%, -20%) scale(1.6); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -160%) scale(.9); } }
+#vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, #ff1a1a 140%); opacity: 0; transition: opacity .3s; }

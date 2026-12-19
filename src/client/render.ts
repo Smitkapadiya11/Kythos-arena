@@ -24,6 +24,7 @@ interface RobotView {
   windup: number;
   vx: number; vz: number; // smoothed world velocity
   dy: number;
+  wasAir?: boolean;
 }
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -659,8 +660,28 @@ export class Renderer {
     const ca = Math.cos(v.daim), sa = Math.sin(v.daim);
     const fwd = v.vx * ca + v.vz * sa;
     const left = v.vx * sa - v.vz * ca;
-    updateRig(v.rig, dt, fwd, left, v.windup, r.y - g.floorAt(r.x, r.z, 0.6, r.y) > 0.25, r.slideTime > 0);
+    const air = r.y - g.floorAt(r.x, r.z, 0.6, r.y) > 0.25;
+    updateRig(v.rig, dt, fwd, left, v.windup, air, r.slideTime > 0, Math.PI / 2 - v.daim);
+    // footsteps exactly when a foot plants in the run cycle; a thud on landing
+    const rg = v.rig, a = rg.prevPhase, b = rg.phase;
+    if (!air && r.alive && rg.moveW > 0.35 && r.slideTime <= 0) {
+      for (const c of rg.contacts) {
+        const crossed = b >= a ? (c > a && c <= b) : (c > a || c <= b);
+        const crossedBack = b < a && a - b < 0.5 ? (c <= a && c > b) : false;
+        if ((crossed && Math.abs(b - a) < 0.5) || crossedBack) this.onStep?.(r, rg.moveW);
+      }
+    }
+    if (v.wasAir && !air && r.alive) this.onLand?.(r);
+    v.wasAir = air;
   }
+  private _pv = new THREE.Vector3();
+  project(x: number, y: number, z: number) {
+    const v = this._pv.set(x, y, z).project(this.camera);
+    if (v.z > 1) return null;
+    return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight };
+  }
+  onStep?: (r: Robot, k: number) => void;
+  onLand?: (r: Robot) => void;
 
   /**
    * What you aim at is what you hit: cast a ray through the crosshair, find the enemy,
