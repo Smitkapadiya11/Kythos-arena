@@ -5,7 +5,7 @@ import { HALF } from '../shared/maps';
 import { ROBOTS } from '../shared/robots';
 import { type Game, launch, GRAVITY, LAUNCH_Y, inRect, pitchFor, throwRange } from '../shared/sim';
 import type { GameEvent, Robot, Wall } from '../shared/types';
-import { makeProp, makeRig, rigEvents, updateRig, type RobotRig } from './assets';
+import { makeProp, makeRig, mapModels, rigEvents, updateRig, type RobotRig } from './assets';
 
 export const TEAM_COLORS = [0x2ee6ff, 0xff3aa8];
 const ME_COLOR = 0x5aff7a;
@@ -72,6 +72,9 @@ export class Renderer {
   clock = 0;
   sun!: THREE.DirectionalLight;
   freeze = 0; kick = 0;
+  pmrem!: THREE.PMREMGenerator;
+  roomEnv!: THREE.Texture;
+  skyEnv = new Map<string, THREE.Texture>();
   aimYaw = 0; aimPitch = 0.3; aimLocked = false;
   camYaw = 0;
   camPitch = -0.18;
@@ -89,8 +92,9 @@ export class Renderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.roomEnv = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.roomEnv;
     this.camera = new THREE.PerspectiveCamera(68, 1, 0.1, 400);
     this.labels = labels;
     this.scene.add(this.world);
@@ -137,11 +141,22 @@ export class Renderer {
   buildMap(g: Game) {
     this.clear();
     const m = g.map;
-    this.scene.background = new THREE.Color(m.sky);
-    this.scene.fog = new THREE.Fog(m.fog, 40, 140);
-    this.world.add(skyDome(m.sky, m.fog));
-    this.scene.add(new THREE.HemisphereLight(m.light, m.ambient, 1.1));
-    this.sun = new THREE.DirectionalLight(m.light, 2.6);
+    const real = mapModels.get(m.id);
+    if (real?.sky) {
+      this.scene.background = real.sky;
+      let env = this.skyEnv.get(m.id);
+      if (!env) { env = this.pmrem.fromEquirectangular(real.sky).texture; this.skyEnv.set(m.id, env); }
+      this.scene.environment = env;
+      this.scene.fog = new THREE.Fog(m.fog, 70, 320);
+    } else {
+      this.scene.environment = this.roomEnv;
+      this.scene.background = new THREE.Color(m.sky);
+      this.scene.fog = new THREE.Fog(m.fog, 40, 140);
+      this.world.add(skyDome(m.sky, m.fog));
+    }
+    // photo-real maps get light from their HDRI sky; keep direct light neutral so textures keep their colour
+    this.scene.add(new THREE.HemisphereLight(real ? 0xffffff : m.light, real ? 0x6a6560 : m.ambient, real ? 0.35 : 1.1));
+    this.sun = new THREE.DirectionalLight(real ? new THREE.Color(m.light).lerp(new THREE.Color(0xffffff), 0.6) : m.light, real ? 2.4 : 2.6);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(this.mobile ? 1024 : 2048, this.mobile ? 1024 : 2048);
     const sc = this.sun.shadow.camera as THREE.OrthographicCamera;
@@ -150,7 +165,9 @@ export class Renderer {
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.sun, this.sun.target);
 
+    if (real) this.world.add(real.scene.clone());
     // Ground
+    if (!real) {
     const tex = groundTexture(m.ground, m.groundAlt, m.accent);
     tex.repeat.set(10, 10);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.05 }));
@@ -177,6 +194,7 @@ export class Renderer {
       b.add(t);
       this.world.add(b);
       this.wallMeshes.push(b);
+    }
     }
 
     // Zones
@@ -225,7 +243,7 @@ export class Renderer {
       }
     }
 
-    for (const w of g.walls) { const o = this.wallObject(w, g); this.world.add(o); this.wallMeshes.push(o); }
+    if (!real) for (const w of g.walls) { const o = this.wallObject(w, g); this.world.add(o); this.wallMeshes.push(o); }
 
     // Pickups
     for (const p of g.pickups) {
@@ -257,7 +275,7 @@ export class Renderer {
       vent.receiveShadow = true;
       this.world.add(vent);
     }
-    this.decorate(g);
+    if (!real) this.decorate(g);
     this.colBoxes = g.walls.map((w) => ({ x0: w.x - w.w / 2, x1: w.x + w.w / 2, z0: w.z - w.d / 2, z1: w.z + w.d / 2, h: w.h }));
     const F = HALF + 0.8;
     this.colBoxes.push({ x0: -F, x1: F, z0: HALF, z1: F, h: 1.6 }, { x0: -F, x1: F, z0: -F, z1: -HALF, h: 1.6 }, { x0: HALF, x1: F, z0: -F, z1: F, h: 1.6 }, { x0: -F, x1: -HALF, z0: -F, z1: F, h: 1.6 });

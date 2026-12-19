@@ -261,3 +261,34 @@ export function makeProp(name: string): THREE.Object3D | null {
   const p = props.get(name);
   return p ? p.clone(true) : null;
 }
+
+// ---------- realistic maps (Blender + Poly Haven CC0 textures) ----------
+const MAP_MODELS = new Set(['rustyard']);
+export const mapModels = new Map<string, { scene: THREE.Object3D; sky: THREE.Texture | null }>();
+export async function loadMap(id: string): Promise<void> {
+  if (!MAP_MODELS.has(id) || mapModels.has(id)) return;
+  try {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const [gltf, sky] = await Promise.all([
+      loader.loadAsync(BASE + 'map_' + id + '.glb'),
+      new THREE.TextureLoader().loadAsync(BASE + 'sky_' + id + '.jpg').catch(() => null),
+    ]);
+    if (sky) { sky.mapping = THREE.EquirectangularReflectionMapping; sky.colorSpace = THREE.SRGBColorSpace; }
+    gltf.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const big = /ground|asphalt|floor|yard/i.test(m.name + ((m.material as THREE.Material).name ?? ''));
+      m.receiveShadow = true;
+      m.castShadow = !big;
+      const mat = m.material as THREE.MeshStandardMaterial;
+      if (mat.isMeshStandardMaterial) {
+        mat.envMapIntensity = 0.8;
+        for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) if (t) t.anisotropy = 8;
+      }
+    });
+    mapModels.set(id, { scene: gltf.scene, sky });
+  } catch (e) {
+    console.warn('map model failed, using fallback', e);
+  }
+}

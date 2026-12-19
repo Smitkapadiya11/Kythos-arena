@@ -8,7 +8,7 @@ import type { Difficulty, GameEvent, Input, MapId, ModeId, Robot, RobotId } from
 import { sfx, toggleMute, unlockAudio, muted } from './audio';
 import { Controls } from './input';
 import { Renderer } from './render';
-import { loadAssets } from './assets';
+import { loadAssets, loadMap } from './assets';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -42,6 +42,7 @@ let onlineMode: ModeId = 'ffa';
 let acc = 0;
 let last = performance.now();
 let ended = false;
+let ready = false; // map built, match running
 let pingMs = 0;
 let lastSnapAt = 0;
 let lastPingSent = 0;
@@ -139,6 +140,7 @@ function pickMap(): MapId {
 // ---------- offline ----------
 function startOffline() {
   closeOnline();
+  ready = false;
   store.name = $<HTMLInputElement>('name').value.trim().slice(0, 14) || store.name;
   const mode = store.mode;
   game = new Game(mode, pickMap());
@@ -155,11 +157,14 @@ function startOffline() {
     if (mode === 'ai' && i % 3 === 0) brain.focusId = meId; // a third of the gauntlet hunts the player
     brains.set(bot.id, brain);
   }
-  beginMatch();
+  const g0 = game;
+  flash('Loading map…', 8000);
+  void loadMap(game.map.id).then(() => { if (game === g0) beginMatch(); });
 }
 
 function beginMatch() {
   if (!game) return;
+  ready = true;
   renderer.mode = game.mode;
   renderer.meId = meId;
   renderer.buildMap(game);
@@ -196,12 +201,14 @@ function startOnline() {
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data) as ServerMsg;
     if (m.t === 'welcome') {
+      ready = false;
       game = new Game(m.mode, m.map);
       game.duration = m.duration;
       applyRoster(game, m.roster);
       meId = m.you;
       brains = new Map();
-      beginMatch();
+      const g0 = game;
+      void loadMap(m.map).then(() => { if (game === g0) beginMatch(); });
     } else if (m.t === 'roster' && game) {
       applyRoster(game, m.roster);
     } else if (m.t === 's' && game) {
@@ -227,6 +234,7 @@ function closeOnline() {
 
 function toMenu() {
   closeOnline();
+  ready = false;
   controls.releaseLock();
   game = null;
   controls.enabled = false;
@@ -382,7 +390,7 @@ function frame(now: number) {
   let dt = (now - last) / 1000;
   last = now;
   if (dt > 0.25) dt = 0.25;
-  if (!game) return;
+  if (!game || !ready) return;
 
   acc += dt;
   while (acc >= TICK) {
