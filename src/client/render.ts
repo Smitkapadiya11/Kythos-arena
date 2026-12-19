@@ -113,6 +113,116 @@ export class Renderer {
     addEventListener('resize', () => this.resize());
   }
 
+  // ---------- menu showcase: the chosen fighter on a snowy stage ----------
+  showcaseType = 'bolt';
+  quality: 'low' | 'high' = 'high';
+  sc: { scene: THREE.Scene; cam: THREE.PerspectiveCamera; rigs: Map<string, RobotRig>; cur: RobotRig | null; curType: string; t: number; pop: number; nextAct: number; snow: THREE.Points } | null = null;
+
+  setQuality(q: 'low' | 'high') {
+    this.quality = q;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'low' ? 1 : this.mobile ? 1.5 : 2));
+    this.renderer.shadowMap.enabled = q === 'high';
+    this.resize();
+  }
+
+  private ensureShowcase() {
+    if (this.sc) return this.sc;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1220);
+    scene.fog = new THREE.Fog(0xc8d4e0, 18, 58);
+    scene.environment = this.roomEnv;
+    const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 500);
+    const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x2a3040, 0.7);
+    const key = new THREE.DirectionalLight(0xfff2e0, 2.6); key.position.set(4, 7, 5); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 20 }); key.shadow.bias = -0.0005;
+    const rim = new THREE.DirectionalLight(0x8fd8ff, 2.2); rim.position.set(-5, 4, -6);
+    scene.add(hemi, key, rim);
+    const sm = snowMat();
+    const groundMat = new THREE.MeshStandardMaterial({ map: sm.map, normalMap: sm.normalMap, color: 0xeef4ff, roughness: 0.9 });
+    groundMat.map = sm.map!.clone(); groundMat.map.wrapS = groundMat.map.wrapT = THREE.RepeatWrapping; groundMat.map.repeat.set(10, 10);
+    groundMat.normalMap = sm.normalMap!.clone(); groundMat.normalMap.wrapS = groundMat.normalMap.wrapT = THREE.RepeatWrapping; groundMat.normalMap.repeat.set(10, 10);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), groundMat);
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; ground.name = 'stage';
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.05, 64), new THREE.MeshBasicMaterial({ color: 0xffcf3f, transparent: true, opacity: 0.65, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; ring.name = 'ring';
+    scene.add(ground, ring);
+    // drifting snowflakes
+    const n = 900, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 24; pos[i * 3 + 1] = Math.random() * 10; pos[i * 3 + 2] = (Math.random() - 0.5) * 20 - 2; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const snow = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.05, map: this.glowTex, transparent: true, depthWrite: false, opacity: 0.9 }));
+    scene.add(snow);
+    this.sc = { scene, cam, rigs: new Map(), cur: null, curType: '', t: 0, pop: 1, nextAct: 3, snow };
+    return this.sc;
+  }
+
+  setShowcaseBackdrop(id: string) {
+    const sc = this.ensureShowcase();
+    const mm = mapModels.get(id);
+    if (mm?.sky) {
+      sc.scene.background = mm.sky; sc.scene.backgroundBlurriness = 0.03; sc.scene.backgroundIntensity = 0.9;
+      sc.scene.environment = this.skyEnvFor(id, mm.sky);
+      sc.scene.environmentIntensity = 0.7;
+    }
+  }
+
+  skyEnvFor(id: string, sky: THREE.Texture) {
+    let e = this.skyEnv.get(id);
+    if (!e) { e = this.pmrem.fromEquirectangular(sky).texture; this.skyEnv.set(id, e); }
+    return e;
+  }
+
+  renderShowcase(dt: number) {
+    const sc = this.ensureShowcase();
+    sc.t += dt;
+    const type = this.showcaseType;
+    if (sc.curType !== type) {
+      let rig = sc.rigs.get(type);
+      if (!rig) {
+        try { rig = makeRig(type as never, 0xffcf3f); } catch { rig = undefined; }
+        if (rig) { rig.root.traverse((o) => { o.castShadow = true; o.frustumCulled = false; }); sc.rigs.set(type, rig); }
+      }
+      if (rig) {
+        if (sc.cur) sc.scene.remove(sc.cur.root);
+        sc.scene.add(rig.root); sc.cur = rig; sc.curType = type; sc.pop = 0; sc.nextAct = sc.t + 2.5;
+        rigEvents.respawn(rig);
+      }
+    }
+    const rig = sc.cur;
+    if (rig) {
+      sc.pop = Math.min(1, sc.pop + dt * 3.5);
+      const e = 1 - Math.pow(1 - sc.pop, 3);
+      rig.root.scale.setScalar(0.85 + 0.15 * e);
+      rig.root.position.y = (1 - e) * 0.25;
+      // slow showcase turn that settles facing the camera, plus a gentle look-around
+      rig.root.rotation.y = (1 - e) * 1.2 + Math.sin(sc.t * 0.45) * 0.35;
+      // now and then show off a wind-up and throw
+      let wind = 0;
+      const k = sc.t - sc.nextAct;
+      if (k > 0 && k < 0.7) wind = k / 0.7;
+      else if (k >= 0.7) { rigEvents.throw(rig); sc.nextAct = sc.t + 5 + Math.random() * 3; }
+      updateRig(rig, dt, 0, 0, wind);
+    }
+    const ring = sc.scene.getObjectByName('ring') as THREE.Mesh;
+    (ring.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.25 * Math.sin(sc.t * 2.5);
+    const p = sc.snow.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      let y = p.getY(i) - dt * (0.5 + (i % 7) * 0.08);
+      if (y < 0) y += 10;
+      p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(sc.t + i) * dt * 0.15);
+    }
+    p.needsUpdate = true;
+    // camera frames the fighter in the middle of the screen, slight breathing drift
+    const w = innerWidth, h = innerHeight;
+    sc.cam.aspect = w / h;
+    sc.cam.fov = w < h ? 46 : 30;
+    sc.cam.updateProjectionMatrix();
+    const d = w < h ? 6.4 : 6.0;
+    sc.cam.position.set(Math.sin(sc.t * 0.2) * 0.3, 1.35 + Math.sin(sc.t * 0.3) * 0.05, d);
+    sc.cam.lookAt(0, 0.98, 0);
+    this.renderer.render(sc.scene, sc.cam);
+  }
+
   resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);

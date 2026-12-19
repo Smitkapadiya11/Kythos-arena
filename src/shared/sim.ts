@@ -22,9 +22,9 @@ export const AIR_MULT = 1.25;
 export const bodyTop = (r: { slideTime: number }) => (r.slideTime > 0 ? 1.0 : 2.0);
 
 export const MODE_INFO: Record<ModeId, { name: string; blurb: string; limit: number; size: number }> = {
-  tdm: { name: 'Team Deathmatch', blurb: '5 vs 5, first team to 30 kills', limit: 30, size: 10 },
-  ffa: { name: 'Free-for-All', blurb: '10 robots, first to 15 kills', limit: 15, size: 10 },
-  ai: { name: 'AI Gauntlet', blurb: 'You vs 15 hard bots, first to 20 kills', limit: 20, size: 16 },
+  tdm: { name: 'Team Battle', blurb: '5 vs 5, first team to 30 knockouts', limit: 30, size: 10 },
+  ffa: { name: 'Free-for-All', blurb: 'Everyone vs everyone, first to 15', limit: 15, size: 10 },
+  ai: { name: 'Survival', blurb: 'You vs 15 tough bots, first to 20', limit: 20, size: 16 },
 };
 
 export const LAUNCH_Y = 1.6;

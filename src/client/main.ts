@@ -1,11 +1,14 @@
 import { lsGet, lsSet } from './storage';
+import '@fontsource/bebas-neue/400.css';
+import '@fontsource/rajdhani/600.css';
+import '@fontsource/rajdhani/700.css';
 import { BotBrain } from '../shared/bots';
 import { MAPS, MAP_IDS } from '../shared/maps';
 import { applyRoster, applySnapshot, packInput, type ServerMsg } from '../shared/net';
 import { BOT_NAMES, ROBOTS, ROBOT_IDS } from '../shared/robots';
 import { AMMO_MAX, Game, MODE_INFO, SPECIAL_CD, DASH_CD, TICK } from '../shared/sim';
 import type { Difficulty, GameEvent, Input, MapId, ModeId, Robot, RobotId } from '../shared/types';
-import { sfx, toggleMute, unlockAudio, muted } from './audio';
+import { sfx, toggleMute, unlockAudio, muted, getVolume, setVolume } from './audio';
 import { Controls } from './input';
 import { Renderer } from './render';
 import { loadAssets, loadMap } from './assets';
@@ -50,39 +53,45 @@ let showBoard = false;
 let lastHpSeen = 0;
 
 // ---------- menu ----------
-function statBar(v: number, max: number) {
-  return `<i style="width:${Math.round((v / max) * 100)}%"></i>`;
+const ROLE: Record<RobotId, string> = { bolt: 'All-rounder', tanko: 'Tank', zipp: 'Speedster', mossbot: 'Survivor', pincer: 'Brawler', glimmer: 'Sharpshooter' };
+const MODE_ICON: Record<ModeId, string> = { tdm: '&#9876;', ffa: '&#9733;', ai: '&#9760;' };
+const SPECIAL_TXT: Record<RobotId, string> = {
+  bolt: 'throws three snowballs in a fan', tanko: 'raises a wall of packed snow', zipp: 'blinks forward out of danger',
+  mossbot: 'heals over a few seconds', pincer: 'knocks back everyone close', glimmer: 'next throws hit much harder',
+};
+function bar(v: number, max: number) { return `<i><b style="width:${Math.round(Math.min(1, v / max) * 100)}%"></b></i>`; }
+
+function heroInfo() {
+  const id = store.robot, r = ROBOTS[id];
+  const el = $('hero-info');
+  el.innerHTML = `<div class="role">${ROLE[id]}</div><div class="nm">${esc(r.name)}</div><div class="ds">${esc(r.blurb)}</div>
+    <div class="stat"><span>HEALTH</span>${bar(r.hp, 140)}</div>
+    <div class="stat"><span>SPEED</span>${bar(r.speed, 8.6)}</div>
+    <div class="stat"><span>SIZE</span>${bar(r.radius, 0.9)}</div>
+    <div class="sp"><b>${esc(r.special.toUpperCase())}</b> · ${SPECIAL_TXT[id]}</div>
+    <div class="dots">${ROBOT_IDS.map((x) => `<i class="${x === id ? 'on' : ''}"></i>`).join('')}</div>`;
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  renderer.showcaseType = id;
 }
-function hex(n: number) { return '#' + n.toString(16).padStart(6, '0'); }
+function cycleHero(d: number) {
+  const i = ROBOT_IDS.indexOf(store.robot);
+  store.robot = ROBOT_IDS[(i + d + ROBOT_IDS.length) % ROBOT_IDS.length];
+  sfx.click(); heroInfo();
+}
 
 function buildMenu() {
   const nameIn = $<HTMLInputElement>('name');
   nameIn.value = store.name;
-  nameIn.addEventListener('change', () => (store.name = nameIn.value.trim().slice(0, 14) || store.name));
-
-  const robots = $('robots');
-  robots.innerHTML = '';
-  for (const id of ROBOT_IDS) {
-    const r = ROBOTS[id];
-    const b = document.createElement('button');
-    b.className = 'card' + (store.robot === id ? ' sel' : '');
-    b.innerHTML = `<div class="sw" style="background:linear-gradient(135deg, ${hex(r.color)}, #222)"></div>
-      <div class="nm"></div><div class="ds"></div>
-      <div class="st"><span>HP</span>${statBar(r.hp, 140)}<span>Speed</span>${statBar(r.speed, 8.6)}</div>
-      <div class="sp">Special: ${r.special}</div>`;
-    (b.querySelector('.nm') as HTMLElement).textContent = r.name;
-    (b.querySelector('.ds') as HTMLElement).textContent = r.blurb;
-    b.onclick = () => { store.robot = id; sfx.click(); buildMenu(); };
-    robots.appendChild(b);
-  }
+  nameIn.onchange = () => (store.name = nameIn.value.trim().slice(0, 14) || store.name);
+  heroInfo();
 
   const modes = $('modes');
   modes.innerHTML = '';
   for (const id of ['tdm', 'ffa', 'ai'] as ModeId[]) {
     const m = MODE_INFO[id];
     const b = document.createElement('button');
-    b.className = 'card' + (store.mode === id ? ' sel' : '');
-    b.innerHTML = `<div class="nm">${m.name}</div><div class="ds">${m.blurb}</div>`;
+    b.className = 'mode' + (store.mode === id ? ' sel' : '');
+    b.innerHTML = `<span class="ic">${MODE_ICON[id]}</span><div class="nm">${m.name}</div><div class="ds">${m.blurb}</div>`;
     b.onclick = () => { store.mode = id; sfx.click(); buildMenu(); };
     modes.appendChild(b);
   }
@@ -91,12 +100,9 @@ function buildMenu() {
   maps.innerHTML = '';
   for (const id of ['random', ...MAP_IDS] as (MapId | 'random')[]) {
     const b = document.createElement('button');
-    b.className = 'card' + (store.map === id ? ' sel' : '');
-    if (id === 'random') b.innerHTML = `<div class="sw" style="background:repeating-linear-gradient(45deg,#444,#444 8px,#555 8px,#555 16px)"></div><div class="nm">Random</div><div class="ds">Surprise me</div>`;
-    else {
-      const m = MAPS[id];
-      b.innerHTML = `<div class="sw" style="background:linear-gradient(135deg, ${hex(m.sky)}, ${hex(m.ground)} 60%, ${hex(m.accent)})"></div><div class="nm">${m.name}</div><div class="ds">${m.twist}</div>`;
-    }
+    b.className = 'map' + (store.map === id ? ' sel' : '') + (id === 'random' ? ' rnd' : '');
+    if (id === 'random') b.innerHTML = '<span>? Random</span>';
+    else { b.style.backgroundImage = `url(./textures/thumb_${id}.jpg)`; b.innerHTML = `<span>${MAPS[id].name}</span>`; b.title = MAPS[id].twist; }
     b.onclick = () => { store.map = id; sfx.click(); buildMenu(); };
     maps.appendChild(b);
   }
@@ -106,23 +112,57 @@ function buildMenu() {
     b.classList.toggle('sel', b.dataset.v === store.diff);
     b.onclick = () => { store.diff = b.dataset.v as Difficulty; sfx.click(); buildMenu(); };
   });
-  $('diff-row').style.display = store.mode === 'ai' ? 'none' : '';
+  $('play-sub').textContent = store.mode === 'ai' ? 'survive 15 bots' : store.mode === 'tdm' ? 'team battle vs bots' : 'free-for-all vs bots';
 
   const onlineBtn = $<HTMLButtonElement>('play-online');
   const note = $('online-note');
-  if (store.mode === 'ai') {
-    onlineBtn.disabled = true;
-    note.textContent = 'AI Gauntlet is offline: you against 15 hard bots.';
-  } else if (!SERVER_URL) {
-    onlineBtn.disabled = true;
-    note.textContent = 'Online play turns on once the game server is deployed. Bots fill empty slots.';
-  } else {
-    onlineBtn.disabled = false;
-    note.textContent = 'Online: real players, bots fill empty slots. Map rotates each match.';
-  }
+  onlineBtn.disabled = store.mode === 'ai' || !SERVER_URL;
+  note.textContent = store.mode === 'ai' ? '' : !SERVER_URL ? 'Online play is coming soon' : '';
 }
 
-$('play-bots').onclick = () => { unlockAudio(); startOffline(); };
+$('hero-prev').onclick = () => cycleHero(-1);
+$('hero-next').onclick = () => cycleHero(1);
+addEventListener('keydown', (e) => {
+  if ($('menu').classList.contains('hidden') || document.activeElement?.tagName === 'INPUT') return;
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') cycleHero(-1);
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') cycleHero(1);
+  if (e.code === 'Enter' && !$<HTMLButtonElement>('play-bots').disabled) $('play-bots').click();
+});
+// swipe on the character to switch
+{
+  let sx = 0, st = 0;
+  canvas.addEventListener('pointerdown', (e) => { sx = e.clientX; st = performance.now(); });
+  canvas.addEventListener('pointerup', (e) => {
+    if ($('menu').classList.contains('hidden')) return;
+    const dx = e.clientX - sx;
+    if (Math.abs(dx) > 50 && performance.now() - st < 600) cycleHero(dx < 0 ? 1 : -1);
+  });
+}
+$('btn-settings').onclick = () => { sfx.click(); openSettings(); };
+$('settings-close').onclick = () => { sfx.click(); $('settings').classList.add('hidden'); };
+function openSettings() {
+  const sens = $<HTMLInputElement>('sens'), vol = $<HTMLInputElement>('vol');
+  sens.value = String(controls.sens / 0.0024);
+  sens.oninput = () => { controls.sens = 0.0024 * Number(sens.value); controls.touchSens = 0.0065 * Number(sens.value); lsSet('ss_sens', String(controls.sens)); };
+  vol.value = String(getVolume());
+  vol.oninput = () => setVolume(Number(vol.value));
+  $('gfx').querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('sel', b.dataset.v === renderer.quality);
+    b.onclick = () => { renderer.setQuality(b.dataset.v as 'low' | 'high'); lsSet('ss_gfx', renderer.quality); openSettings(); };
+  });
+  $('settings').classList.remove('hidden');
+}
+function playClicked() {
+  unlockAudio();
+  if (!lsGet('ss_howto')) {
+    $('howto').classList.remove('hidden');
+    $('howto-go').onclick = () => { lsSet('ss_howto', '1'); $('howto').classList.add('hidden'); startOffline(); };
+    return;
+  }
+  startOffline();
+}
+
+$('play-bots').onclick = () => playClicked();
 $('play-online').onclick = () => { unlockAudio(); startOnline(); };
 $('again').onclick = () => { unlockAudio(); online ? hideResults() : startOffline(); };
 $('to-menu').onclick = () => toMenu();
@@ -344,8 +384,8 @@ function updateHud(g: Game) {
     sp.classList.toggle('ready', me.specialCd <= 0);
     da.classList.toggle('ready', me.dashCd <= 0);
     (sp.querySelector('.lbl') as HTMLElement).textContent = ROBOTS[me.type].special.toUpperCase().replace('OVERCHARGE', 'OVER CHARGE');
-    if (!me.alive && !ended) $('center-msg').textContent = `Rebooting in ${Math.max(0, me.respawnAt - g.time).toFixed(1)}s`;
-    else if ($('center-msg').textContent?.startsWith('Rebooting')) $('center-msg').textContent = '';
+    if (!me.alive && !ended) $('center-msg').textContent = `Respawning in ${Math.max(0, me.respawnAt - g.time).toFixed(1)}s`;
+    else if ($('center-msg').textContent?.startsWith('Respawning')) $('center-msg').textContent = '';
     const ringC = me.freeCharges > 0 ? 1 : me.charging ? me.charge : 0;
     ($('charge-ring') as unknown as SVGCircleElement).style.strokeDashoffset = String(100.5 * (1 - ringC));
     if (me.hp < lastHpSeen - 0.5 && navigator.vibrate) navigator.vibrate(25);
@@ -390,7 +430,7 @@ function frame(now: number) {
   let dt = (now - last) / 1000;
   last = now;
   if (dt > 0.25) dt = 0.25;
-  if (!game || !ready) return;
+  if (!game || !ready) { if (!$('menu').classList.contains('hidden')) renderer.renderShowcase(dt); return; }
 
   acc += dt;
   while (acc >= TICK) {
@@ -426,13 +466,14 @@ const minimapCtx = $<HTMLCanvasElement>('minimap').getContext('2d')!;
 controls.onLockChange = (l) => document.body.classList.toggle('unlocked', !l);
 document.body.classList.add('unlocked');
 if (renderer.mobile) document.documentElement.classList.add('coarse');
+if (lsGet('ss_gfx') === 'low') renderer.setQuality('low');
 
 buildMenu();
 requestAnimationFrame(frame);
 const playBtns = [$<HTMLButtonElement>('play-bots')];
 playBtns.forEach((b) => (b.disabled = true));
-loadAssets((p) => ($('load-note').textContent = `Loading robots… ${Math.round(p * 100)}%`))
-  .then(() => { $('load-note').textContent = ''; playBtns.forEach((b) => (b.disabled = false)); buildMenu(); })
+loadAssets((p) => ($('load-note').textContent = `Loading fighters… ${Math.round(p * 100)}%`))
+  .then(() => { $('load-note').textContent = ''; playBtns.forEach((b) => (b.disabled = false)); buildMenu(); void loadMap('frostbyte').then(() => renderer.setShowcaseBackdrop('frostbyte')); })
   .catch((e) => { $('load-note').textContent = 'Could not load the 3D models. Check your connection and reload.'; console.error(e); });
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

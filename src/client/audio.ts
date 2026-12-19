@@ -3,12 +3,15 @@ import { lsGet, lsSet } from './storage';
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 export let muted = lsGet('ss_muted') === '1';
+let volume = Number(lsGet('ss_vol') ?? '1') || (lsGet('ss_vol') === '0' ? 0 : 1);
+export const getVolume = () => volume;
+export function setVolume(v: number) { volume = v; lsSet('ss_vol', String(v)); if (master) master.gain.value = 0.35 * v; }
 
 export function unlockAudio() {
   if (!ctx) {
     ctx = new AudioContext();
     master = ctx.createGain();
-    master.gain.value = 0.35;
+    master.gain.value = 0.35 * volume;
     master.connect(ctx.destination);
   }
   if (ctx.state === 'suspended') ctx.resume();
