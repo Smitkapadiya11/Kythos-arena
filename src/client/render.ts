@@ -849,7 +849,7 @@ export class Renderer {
       const dd = Math.max(0.5, Math.hypot(px - sx, pz - sz) - launchOff);
       const p = pitchFor(dd, c);
       const ft = throwRange(c, p).time * 0.9;
-      px = target.dx + target.vx * ft; pz = target.dz + target.vz * ft;
+      px = target.dx + target.vx * ft * 0.6; pz = target.dz + target.vz * ft * 0.6;
       this.aimPitch = p;
     }
     this.aimYaw = Math.atan2(pz - sz, px - sx);
@@ -871,8 +871,8 @@ export class Renderer {
       const o = new THREE.Vector3(sx, 1.4, sz), n = new THREE.Vector3(dx / d, 0, dz / d);
       if (this.rayWalls(o, n, d) < d - 0.8) continue;
       let score: number;
-      if (st.manual) { if (ang > 0.28 + Math.atan(1 / d)) continue; score = ang * 30 + Math.abs(d - dist) * 0.3; }
-      else { if (ang > 1.9) continue; score = d + ang * 9; }
+      if (st.manual) { if (ang > 0.12 + Math.atan(0.6 / d)) continue; score = ang * 30 + Math.abs(d - dist) * 0.3; }
+      else { if (ang > 0.9 || d > 22) continue; score = d + ang * 12; }
       if (score < bs) { bs = score; best = v; bid = r.id; }
     }
     this.aimTargetId = bid; this.aimLocked = !!best; this.aimFriction = 0;
@@ -918,7 +918,7 @@ export class Renderer {
         const dist = _t.length();
         if (dist > 45 || dist < 1) continue;
         const ang = _t.angleTo(dir);
-        const cone = (this.touchAim ? 0.16 : 0.05) + Math.atan(0.9 / dist);
+        const cone = (this.touchAim ? 0.07 : 0.015) + Math.atan(0.45 / dist);
         if (ang < cone * 1.6 && ang < bestAng) {
           const n = _t.clone().normalize();
           if (this.rayWalls(o, n, dist) < dist - 0.8) continue; // hidden behind cover
@@ -948,7 +948,7 @@ export class Renderer {
         const dd = Math.max(0.5, Math.hypot(px - sx, pz - sz) - launchOff);
         const p = pitchFor(dd, c);
         const ft = throwRange(c, p).time * 0.9;
-        px = target.dx + target.vx * ft; pz = target.dz + target.vz * ft;
+        px = target.dx + target.vx * ft * 0.6; pz = target.dz + target.vz * ft * 0.6;
         this.aimPitch = p;
       }
       this.aimYaw = Math.atan2(pz - sz, px - sx);

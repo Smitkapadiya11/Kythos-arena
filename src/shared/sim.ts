@@ -354,13 +354,13 @@ export class Game {
     const tx = t.x + t.vx * eta * 0.5 - o.x, tz = t.z + t.vz * eta * 0.5 - o.z;
     const cur = Math.atan2(o.vz, o.vx), want = Math.atan2(tz, tx);
     const diff = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
-    if (Math.abs(diff) > 0.6) { o.home = undefined; return; } // target left the cone: give up
-    const turn = Math.max(-1.3 * dt, Math.min(1.3 * dt, diff));
+    if (Math.abs(diff) > 0.25) { o.home = undefined; return; } // target left the cone: give up
+    const turn = Math.max(-0.35 * dt, Math.min(0.35 * dt, diff));
     const a = cur + turn;
     o.vx = Math.cos(a) * hs; o.vz = Math.sin(a) * hs;
     // vertical: ease toward the arc that arrives at chest height
     const vyReq = (t.y + 1.15 - o.y) / Math.max(0.08, eta) + 0.5 * GRAVITY * eta;
-    o.vy += (vyReq - o.vy) * Math.min(1, 2.2 * dt);
+    o.vy += (vyReq - o.vy) * Math.min(1, 0.6 * dt);
   }
 
   throwOrb(r: Robot, ang: number, charge: number, useAmmo: boolean) {

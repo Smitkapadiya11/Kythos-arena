@@ -5,7 +5,7 @@ import type { Difficulty, Input, Robot } from './types';
 
 const DIFF: Record<Difficulty, { react: number; aimErr: number; dodge: number; lead: number; special: number }> = {
   easy: { react: 0.6, aimErr: 0.22, dodge: 0.15, lead: 0.2, special: 0.2 },
-  normal: { react: 0.45, aimErr: 0.2, dodge: 0.4, lead: 0.45, special: 0.5 },
+  normal: { react: 0.38, aimErr: 0.16, dodge: 0.5, lead: 0.55, special: 0.6 },
   hard: { react: 0.2, aimErr: 0.08, dodge: 0.8, lead: 0.85, special: 1 },
 };
 
@@ -199,7 +199,7 @@ export class BotBrain {
       const ld = Math.hypot(lx - me.x, lz - me.z);
       // harder to hit fast movers and far targets, like a person would find it
       const tsp = Math.hypot(tgt.vx, tgt.vz);
-      const err = this.aimJitter * (1 + tsp / 7 + d / 30) * (tgt.isBot ? 1 : 1.5);
+      const err = this.aimJitter * (1 + tsp / 7 + d / 30) * (tgt.isBot ? 1 : 1.3);
       out.pitch = pitchFor(ld, c) + err * 0.6;
       out.aim = Math.atan2(lz - me.z, lx - me.x) + err;
       if (this.holding) {

@@ -58,7 +58,7 @@ export class Controls {
     });
     addEventListener('mousemove', (e) => {
       if (!this.locked || !this.enabled) return;
-      const f = 1 - 0.45 * this.friction;
+      const f = 1 - 0.25 * this.friction;
       this.look(e.movementX * this.sens * f, e.movementY * this.sens * f);
     });
     document.addEventListener('pointerlockchange', () => {
