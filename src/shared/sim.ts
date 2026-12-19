@@ -6,7 +6,7 @@ export const TICK = 1 / 30;
 export const RESPAWN = 3;
 export const AMMO_MAX = 5;
 export const AMMO_REGEN = 0.6;
-export const CHARGE_TIME = 0.8;
+export const CHARGE_TIME = 0.65;
 export const DASH_CD = 2.5;
 export const SPECIAL_CD = 8;
 export const MATCH_TIME = 300;
@@ -30,7 +30,7 @@ export const MODE_INFO: Record<ModeId, { name: string; blurb: string; limit: num
 export const LAUNCH_Y = 1.6;
 export function orbParams(charge: number, over: boolean) {
   const c = Math.max(0, Math.min(1, charge));
-  return { speed: 21 + 11 * c, dmg: (30 + 25 * c) * (over ? 2 : 1) };
+  return { speed: 25 + 9 * c, dmg: (34 + 22 * c) * (over ? 2 : 1) };
 }
 export function clampPitch(p: number) {
   return Math.max(-0.3, Math.min(0.9, isFinite(p) ? p : 0.2));
@@ -227,6 +227,7 @@ export class Game {
     const input = inp ?? { mx: 0, mz: 0, aim: r.aim, pitch: r.pitch, fire: false, dash: false, special: false };
     r.aim = input.aim;
     r.pitch = clampPitch(input.pitch);
+    this.aimTgt.set(r.id, input.tgt ?? 0);
     r.specialCd = Math.max(0, r.specialCd - dt);
 
     // Ammo regen
@@ -334,6 +335,34 @@ export class Game {
     }
   }
 
+  /** Aim-lock targets per robot (humans only send one). */
+  aimTgt = new Map<number, number>();
+  homeFor(r: Robot) {
+    const id = this.aimTgt.get(r.id);
+    if (!id || r.isBot) return undefined;
+    const t = this.robots.get(id);
+    return t && t.alive && this.isEnemy(r, t) && Math.hypot(t.x - r.x, t.z - r.z) < 40 ? id : undefined;
+  }
+  /** Bullet magnetism: bend a locked throw gently toward its target (can still be dodged by moving sideways). */
+  steer(o: Orb, dt: number) {
+    const t = o.home ? this.robots.get(o.home) : undefined;
+    if (!t || !t.alive) { o.home = undefined; return; }
+    const hs = Math.hypot(o.vx, o.vz) || 1;
+    const dx0 = t.x - o.x, dz0 = t.z - o.z, d0 = Math.hypot(dx0, dz0);
+    if (d0 < 0.4) return;
+    const eta = d0 / hs;
+    const tx = t.x + t.vx * eta * 0.5 - o.x, tz = t.z + t.vz * eta * 0.5 - o.z;
+    const cur = Math.atan2(o.vz, o.vx), want = Math.atan2(tz, tx);
+    const diff = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
+    if (Math.abs(diff) > 0.6) { o.home = undefined; return; } // target left the cone: give up
+    const turn = Math.max(-1.3 * dt, Math.min(1.3 * dt, diff));
+    const a = cur + turn;
+    o.vx = Math.cos(a) * hs; o.vz = Math.sin(a) * hs;
+    // vertical: ease toward the arc that arrives at chest height
+    const vyReq = (t.y + 1.15 - o.y) / Math.max(0.08, eta) + 0.5 * GRAVITY * eta;
+    o.vy += (vyReq - o.vy) * Math.min(1, 2.2 * dt);
+  }
+
   throwOrb(r: Robot, ang: number, charge: number, useAmmo: boolean) {
     if (useAmmo) {
       if (r.ammo < 1) return;
@@ -348,6 +377,7 @@ export class Game {
       id: this.nextOrb++, owner: r.id, team: r.team,
       x: r.x + cx * (def.radius + 0.3), y: LAUNCH_Y + r.y, z: r.z + cz * (def.radius + 0.3),
       vx: cx * l.vh, vy: l.vy, vz: cz * l.vh, dmg: p.dmg, big: charge > 0.95 || over,
+      home: this.homeFor(r),
     });
     r.revealUntil = this.time + 1.5;
     r.spawnProtectUntil = 0;
@@ -404,6 +434,7 @@ export class Game {
     const keep: Orb[] = [];
     outer: for (const o of this.orbs) {
       o.vy -= GRAVITY * dt;
+      if (o.home) this.steer(o, dt);
       o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
       for (const r of this.robots.values()) {
         if (!r.alive || r.id === o.owner || r.team === o.team) continue;

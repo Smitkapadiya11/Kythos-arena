@@ -1,0 +1,26 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox'] });
+const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+const page = await ctx.newPage();
+const errs=[]; page.on('pageerror', e => errs.push(e.message));
+await page.addInitScript(()=>{localStorage.setItem('ss_mode','ffa');localStorage.setItem('ss_map','frostbyte');localStorage.setItem('ss_howto','1');localStorage.setItem('ss_gfx','low');});
+await page.goto('http://localhost:4173/?debug'); await page.waitForSelector('#ld-go:not(.hidden)', { timeout: 90000 });
+await page.screenshot({path:'/tmp/s/m-load.png'});
+await page.tap('#ld-go', { force: true }); await page.waitForTimeout(600);
+await page.tap('#play-bots'); await page.waitForTimeout(6000);
+const fire = await page.evaluate(()=>{ const r=document.getElementById('btn-fire').getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2]; });
+const T = (el, type, id, x, y) => page.evaluate(([el,type,id,x,y]) => {
+  const c=el==='view'?document.getElementById('view'):document.getElementById(el); const t=new Touch({identifier:id,target:c,clientX:x,clientY:y});
+  c.dispatchEvent(new TouchEvent(type,{changedTouches:[t],touches:type==='touchend'?[]:[t],bubbles:true,cancelable:true}));
+},[el,type,id,x,y]);
+const st = () => page.evaluate(()=>{ const g=window.__dbg.game, me=g.robots.get(window.__dbg.meId); return { ammo: me.ammo, orbs: g.orbs.filter(o=>o.owner===me.id).map(o=>o.home??0), tgt: window.__dbg.renderer.aimTargetId }; });
+console.log('start', JSON.stringify(await st()));
+await T('btn-fire','touchstart',5,fire[0],fire[1]); await page.waitForTimeout(40); await T('btn-fire','touchend',5,fire[0],fire[1]);
+await page.waitForTimeout(400); console.log('after tap', JSON.stringify(await st()));
+await T('btn-fire','touchstart',6,fire[0],fire[1]); await T('btn-fire','touchmove',6,fire[0]-40,fire[1]-60); await page.waitForTimeout(900);
+await page.screenshot({path:'/tmp/s/m-aim.png'});
+await T('btn-fire','touchend',6,fire[0]-40,fire[1]-60); await page.waitForTimeout(400); console.log('after drag', JSON.stringify(await st()));
+await T('view','touchstart',1,150,250); await T('view','touchmove',1,195,250); await page.waitForTimeout(1500); 
+await page.screenshot({path:'/tmp/s/m-move.png'}); await T('view','touchend',1,195,250);
+console.log('errors', errs);
+await browser.close();

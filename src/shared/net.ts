@@ -4,7 +4,7 @@ import type { GameEvent, Input, MapId, ModeId, RobotId } from './types';
 // ---- Client -> server ----
 export type ClientMsg =
   | { t: 'join'; name: string; robot: RobotId; mode: ModeId }
-  | { t: 'in'; i: [number, number, number, number, number] } // mx, mz, aim, buttons bitmask, pitch
+  | { t: 'in'; i: [number, number, number, number, number, number?] } // mx, mz, aim, buttons bitmask, pitch, aim-lock target
   | { t: 'ping'; c: number };
 
 // ---- Server -> client ----
@@ -31,14 +31,14 @@ export interface SnapData {
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
-export function packInput(i: Input): [number, number, number, number, number] {
+export function packInput(i: Input): [number, number, number, number, number, number] {
   const b = (i.fire ? 1 : 0) | (i.dash ? 2 : 0) | (i.special ? 4 : 0) | (i.jump ? 8 : 0) | (i.slide ? 16 : 0);
-  return [r2(i.mx), r2(i.mz), r2(i.aim), b, r2(i.pitch)];
+  return [r2(i.mx), r2(i.mz), r2(i.aim), b, r2(i.pitch), i.tgt ?? 0];
 }
-export function unpackInput(a: [number, number, number, number, number]): Input {
+export function unpackInput(a: [number, number, number, number, number, number?]): Input {
   const n = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
   const b = n(a[3], 0, 31);
-  return { mx: n(a[0], -1, 1), mz: n(a[1], -1, 1), aim: n(a[2], -10, 10), pitch: a[4] === undefined ? 0.2 : n(a[4], -0.3, 0.9), fire: !!(b & 1), dash: !!(b & 2), special: !!(b & 4), jump: !!(b & 8), slide: !!(b & 16) };
+  return { mx: n(a[0], -1, 1), mz: n(a[1], -1, 1), aim: n(a[2], -10, 10), pitch: a[4] === undefined ? 0.2 : n(a[4], -0.3, 0.9), fire: !!(b & 1), dash: !!(b & 2), special: !!(b & 4), jump: !!(b & 8), slide: !!(b & 16), tgt: Math.floor(n(a[5], 0, 1e6)) };
 }
 
 export function roster(g: Game): RosterEntry[] {

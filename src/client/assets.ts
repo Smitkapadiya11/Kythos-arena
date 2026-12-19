@@ -174,6 +174,8 @@ export interface RobotRig {
   twist: number; lean: number; roll: number; back: number; prevYaw: number;
   phase: number; prevPhase: number; contacts: [number, number]; moveW: number; stepped: number;
   rag: Ragdoll | null;
+  /** Hit flash: per-rig material copies get a white emissive pulse when struck. */
+  flash: number; mats: THREE.MeshStandardMaterial[];
 }
 
 /** Phases (0..1) of the Run cycle where each foot is planted, found by sampling foot height. */
@@ -211,9 +213,17 @@ export function makeRig(type: RobotId, teamColor: number): RobotRig {
   const tpl = templates.get(type)!;
   const model = cloneSkinned(tpl.scene);
   const teamMat = new THREE.MeshStandardMaterial({ color: teamColor, emissive: teamColor, emissiveIntensity: 1.6, roughness: 0.4 });
+  const mats: THREE.MeshStandardMaterial[] = [];
+  const copies = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   model.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh && (m.material as THREE.Material).name === 'Team') m.material = teamMat;
+    if (!m.isMesh) return;
+    if ((m.material as THREE.Material).name === 'Team') { m.material = teamMat; return; }
+    const src = m.material as THREE.MeshStandardMaterial;
+    if (!src.isMeshStandardMaterial || src.alphaTest > 0) return;
+    let c = copies.get(src);
+    if (!c) { c = src.clone(); c.emissive = new THREE.Color(0xffffff); c.emissiveIntensity = 0; copies.set(src, c); mats.push(c); }
+    m.material = c;
   });
   const root = new THREE.Group();
   root.add(model);
@@ -230,8 +240,9 @@ export function makeRig(type: RobotId, teamColor: number): RobotRig {
   const charge = mixer.clipAction(sub(clip('Charge'), false, '_up'));
   charge.play(); charge.setEffectiveWeight(0);
   const throwA = once(mixer.clipAction(sub(clip('Throw'), false, '_up')));
-  const dash = once(mixer.clipAction(clip('Dash')));
-  const hit = once(mixer.clipAction(clip('Hit')));
+  // upper-body only: legs keep their locomotion, so a flinch or dash never makes the feet pop
+  const dash = once(mixer.clipAction(sub(clip('Dash'), false, '_up')));
+  const hit = once(mixer.clipAction(sub(clip('Hit'), false, '_up')));
   const death = once(mixer.clipAction(clip('Death')));
   const jumpLo = once(mixer.clipAction(sub(clip('Jump'), true, '_lo'))), jumpUp = once(mixer.clipAction(sub(clip('Jump'), false, '_up')));
   const slideLo = once(mixer.clipAction(sub(clip('Slide'), true, '_lo'))), slideUp = once(mixer.clipAction(sub(clip('Slide'), false, '_up')));
@@ -241,7 +252,7 @@ export function makeRig(type: RobotId, teamColor: number): RobotRig {
     root, model, teamMat, mixer, lower, upper, charge, throwA, dash, hit, death, jumpLo, jumpUp, slideLo, slideUp,
     air: 0, slideW: 0, throwT: 0, hitT: 0, dashT: 0, dead: false,
     bones: { pelvis: model.getObjectByName('pelvis') ?? undefined, spine, head: model.getObjectByName('head') ?? undefined },
-    twist: 0, lean: 0, roll: 0, back: 0, prevYaw: 0, phase: 0, prevPhase: 0, contacts: footContacts(type, tpl), moveW: 0, stepped: 0, rag: null,
+    twist: 0, lean: 0, roll: 0, back: 0, prevYaw: 0, phase: 0, prevPhase: 0, contacts: footContacts(type, tpl), moveW: 0, stepped: 0, rag: null, flash: 0, mats,
   };
 }
 
@@ -432,6 +443,11 @@ export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, wi
   r.jumpUp.setEffectiveWeight(r.air * (1 - r.slideW) * (1 - upperBusy) * sw);
   r.slideLo.setEffectiveWeight(r.slideW * sw);
   r.slideUp.setEffectiveWeight(r.slideW * (1 - upperBusy) * sw);
+  if (r.flash > 0 || r.mats[0]?.emissiveIntensity) {
+    r.flash = Math.max(0, r.flash - dt * 7);
+    const f = r.flash * r.flash * 0.9;
+    for (const m of r.mats) m.emissiveIntensity = f;
+  }
   r.mixer.update(dt);
   r.prevPhase = r.phase;
   r.phase = (r.lower.Run.time / runDur) % 1;
@@ -443,7 +459,7 @@ export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, wi
   dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
   const rollT = THREE.MathUtils.clamp(-dYaw / Math.max(dt, 1e-3) * 0.04, -0.22, 0.22) * move;
   r.roll += (rollT - r.roll) * Math.min(1, dt * 6);
-  const leanT = (0.1 * move * (1 - r.back) - 0.05 * r.back * move) * (1 - special);
+  const leanT = (0.1 * move * (1 - r.back) - 0.05 * r.back * move) * (1 - special) + (r.dashT > 0 ? 0.25 : 0) - (r.hitT > 0 ? 0.12 : 0);
   r.lean += (leanT - r.lean) * Math.min(1, dt * 5);
   r.root.updateMatrixWorld(true);
   _up.set(0, 1, 0);

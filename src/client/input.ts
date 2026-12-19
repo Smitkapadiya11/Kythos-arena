@@ -26,6 +26,8 @@ export class Controls {
   jumpBtn = false;
   slideBtn = false;
   enabled = false;
+  /** 0..1 from aim assist: look slows down while the crosshair is over an enemy (aim friction). */
+  friction = 0;
   moveKnob: HTMLElement;
   moveBase: HTMLElement;
   onLockChange?: (locked: boolean) => void;
@@ -56,7 +58,8 @@ export class Controls {
     });
     addEventListener('mousemove', (e) => {
       if (!this.locked || !this.enabled) return;
-      this.look(e.movementX * this.sens, e.movementY * this.sens);
+      const f = 1 - 0.45 * this.friction;
+      this.look(e.movementX * this.sens * f, e.movementY * this.sens * f);
     });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === el;
@@ -93,11 +96,58 @@ export class Controls {
       b.addEventListener('mousedown', (e) => { e.stopPropagation(); set(true); });
       b.addEventListener('mouseup', (e) => { e.stopPropagation(); set(false); });
     };
-    hold('btn-fire', (v) => (this.fireBtn = v));
+    this.throwStick(document.getElementById('btn-fire')!);
     hold('btn-dash', (v) => (this.dashBtn = v));
     hold('btn-special', (v) => (this.specialBtn = v));
     hold('btn-jump', (v) => (this.jumpBtn = v));
     hold('btn-slide', (v) => (this.slideBtn = v));
+  }
+
+  // ----- touch THROW stick (twin-stick style): tap = auto-aim throw, drag = aim with arc preview, release = throw -----
+  aimId: number | null = null;
+  aimOx = 0; aimOy = 0; aimDx = 0; aimDy = 0; aimManual = false;
+  stickHold = 0;
+  fireMin = 0; // ticks to keep fire held so even a 10 ms tap registers as a throw
+  /** Current throw-stick state for the renderer's aim solver, or null when not aiming. */
+  stick(): { manual: boolean; dx: number; dy: number; frac: number } | null {
+    if (this.aimId === null && this.fireMin <= 0 && performance.now() > this.stickHold) return null;
+    const d = Math.hypot(this.aimDx, this.aimDy);
+    return { manual: this.aimManual, dx: this.aimDx, dy: this.aimDy, frac: Math.min(1, d / 80) };
+  }
+  private throwStick(b: HTMLElement) {
+    const ring = document.createElement('div'); ring.className = 'aim-ring'; b.appendChild(ring);
+    const knob = document.createElement('div'); knob.className = 'aim-knob'; b.appendChild(knob);
+    b.addEventListener('touchstart', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (this.aimId !== null) return;
+      const t = e.changedTouches[0];
+      const rc = b.getBoundingClientRect();
+      this.aimId = t.identifier; this.aimOx = rc.left + rc.width / 2; this.aimOy = rc.top + rc.height / 2;
+      this.aimDx = this.aimDy = 0; this.aimManual = false; this.fireMin = 3;
+      this.touch = true; document.body.classList.add('touch');
+      b.classList.add('aiming');
+    }, { passive: false });
+    b.addEventListener('touchmove', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      for (const t of Array.from(e.changedTouches)) if (t.identifier === this.aimId) {
+        let dx = t.clientX - this.aimOx, dy = t.clientY - this.aimOy;
+        const d = Math.hypot(dx, dy);
+        if (d > 22) this.aimManual = true;
+        if (d > 80) { dx = dx / d * 80; dy = dy / d * 80; }
+        this.aimDx = dx; this.aimDy = dy;
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      }
+    }, { passive: false });
+    const end = (e: TouchEvent) => {
+      e.preventDefault(); e.stopPropagation();
+      for (const t of Array.from(e.changedTouches)) if (t.identifier === this.aimId) {
+        this.aimId = null; this.stickHold = performance.now() + 200; knob.style.transform = ''; b.classList.remove('aiming');
+      }
+    };
+    b.addEventListener('touchend', end, { passive: false });
+    b.addEventListener('touchcancel', end, { passive: false });
+    b.addEventListener('mousedown', (e) => { e.stopPropagation(); this.fireBtn = true; });
+    b.addEventListener('mouseup', (e) => { e.stopPropagation(); this.fireBtn = false; });
   }
 
   requestLock() {
@@ -168,15 +218,11 @@ export class Controls {
     if (k.has('KeyA') || k.has('ArrowLeft')) sx -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) sx += 1;
     if (this.moveId !== null) { fx = -this.moveDy / 50; sx = this.moveDx / 50; }
-    const fire = this.mouseDown || this.fireBtn;
-    if (this.touch && fire && assist) {
-      const target = assist(this.yaw);
-      if (target !== null) {
-        let d = target - this.yaw;
-        d = Math.atan2(Math.sin(d), Math.cos(d));
-        this.yaw += d * 0.12;
-      }
-    }
+    const fire = this.mouseDown || this.fireBtn || this.aimId !== null || this.fireMin > 0;
+    if (this.fireMin > 0) this.fireMin--;
+    void assist;
+    // mobile auto-camera: while running sideways with the stick and not dragging the view, swing the camera around
+    if (this.moveId !== null && this.lookId === null && this.aimId === null) this.yaw += sx * Math.abs(sx) * 0.045;
     const cy = Math.cos(this.yaw), syw = Math.sin(this.yaw);
     // forward = (cos yaw, sin yaw); right = (-sin yaw, cos yaw)
     const mx = fx * cy - sx * syw;

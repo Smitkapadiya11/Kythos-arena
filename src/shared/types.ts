@@ -14,6 +14,7 @@ export interface Input {
   special: boolean;
   jump?: boolean; // rising edge
   slide?: boolean; // rising edge
+  tgt?: number; // robot id the player's aim is locked on (0 = none): enables gentle projectile homing
 }
 
 export const emptyInput = (): Input => ({ mx: 0, mz: 0, aim: 0, pitch: 0.2, fire: false, dash: false, special: false, jump: false, slide: false });
@@ -74,6 +75,7 @@ export interface Orb {
   vz: number;
   dmg: number;
   big: boolean;
+  home?: number; // homing target (aim-assist magnetism)
 }
 
 export interface Pickup {

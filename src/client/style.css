@@ -126,13 +126,13 @@ body.touch .ability.fire, html.coarse .ability.fire { display: flex; width: 92px
 }
 /* jump / slide buttons only on touch; thumb cluster around THROW */
 #btn-jump, #btn-slide { display: none; }
-body.touch #abilities, html.coarse #abilities { width: 250px; height: 190px; display: block; }
+body.touch #abilities, html.coarse #abilities { width: 300px; height: 220px; display: block; right: max(10px, env(safe-area-inset-right)); bottom: 8px; }
 body.touch #abilities .ability, html.coarse #abilities .ability { position: absolute; width: 60px !important; height: 60px !important; }
-body.touch #btn-fire, html.coarse #btn-fire { right: 0; bottom: 0; width: 92px !important; height: 92px !important; }
-body.touch #btn-jump, html.coarse #btn-jump { display: flex; right: 16px; bottom: 104px; }
-body.touch #btn-slide, html.coarse #btn-slide { display: flex; right: 104px; bottom: 0; }
-body.touch #btn-dash, html.coarse #btn-dash { right: 172px; bottom: 16px; }
-body.touch #btn-special, html.coarse #btn-special { right: 92px; bottom: 82px; }
+body.touch #btn-fire, html.coarse #btn-fire { right: 40px; bottom: 30px; width: 104px !important; height: 104px !important; }
+body.touch #btn-jump, html.coarse #btn-jump { display: flex; right: 62px; bottom: 152px; width: 56px !important; height: 56px !important; }
+body.touch #btn-special, html.coarse #btn-special { right: 150px; bottom: 120px; }
+body.touch #btn-dash, html.coarse #btn-dash { right: 164px; bottom: 32px; }
+body.touch #btn-slide, html.coarse #btn-slide { display: flex; right: 236px; bottom: 14px; width: 52px !important; height: 52px !important; }
 #hitmark.big { font-size: 18px; letter-spacing: 2px; top: 42%; color: #ffd04a; }
 
 /* ===== Game-style main menu ===== */
@@ -280,3 +280,24 @@ html.coarse .how-grid .t, body.touch .how-grid .t { display: block; } html.coars
 .pause-row button { flex: 1; }
 #pause-leave { color: #ff8a8a; }
 #settings { z-index: 70; }
+
+/* touch throw stick */
+#btn-fire { overflow: visible; }
+#btn-fire .aim-ring { position: absolute; left: 50%; top: 50%; width: 190px; height: 190px; margin: -95px 0 0 -95px; border-radius: 50%; border: 2px solid #ffffff40; background: radial-gradient(#ffffff10, #ffffff05 60%, transparent 70%); opacity: 0; transition: opacity .12s; pointer-events: none; }
+#btn-fire .aim-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: #ffd34acc; box-shadow: 0 0 18px #ffb000aa; opacity: 0; pointer-events: none; }
+#btn-fire.aiming .aim-ring, #btn-fire.aiming .aim-knob { opacity: 1; }
+#btn-fire.aiming .lbl { opacity: 0; }
+
+/* loading screen */
+#loader { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  background: radial-gradient(ellipse at 50% 35%, #1d2a44 0%, #0b1020 55%, #05070d 100%); color: #fff; font-family: var(--ui); transition: opacity .45s; }
+#loader.out { opacity: 0; pointer-events: none; }
+.ld-logo { display: flex; flex-direction: column; align-items: center; line-height: .9; font-family: var(--disp); }
+.ld-logo span { font-size: clamp(54px, 11vw, 120px); letter-spacing: 6px; text-shadow: 0 6px 40px #5ab0ff55; }
+.ld-logo b { font-size: clamp(18px, 3.4vw, 34px); letter-spacing: 18px; color: var(--gold); font-weight: 400; margin-left: 18px; }
+.ld-bar { width: min(460px, 70vw); height: 10px; border-radius: 6px; background: #ffffff18; overflow: hidden; box-shadow: inset 0 0 0 1px #ffffff22; }
+.ld-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #5ab0ff, #ffd34a); border-radius: 6px; transition: width .25s; }
+#ld-text { font-size: 15px; letter-spacing: 2px; opacity: .8; font-weight: 600; }
+#ld-tip { max-width: min(560px, 84vw); text-align: center; font-size: 15px; opacity: .65; min-height: 2.6em; }
+#ld-go { min-width: 260px; animation: ldPulse 1.4s ease-in-out infinite; }
+@keyframes ldPulse { 50% { transform: scale(1.05); } }

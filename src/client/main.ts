@@ -8,7 +8,7 @@ import { applyRoster, applySnapshot, packInput, type ServerMsg } from '../shared
 import { BOT_NAMES, ROBOTS, ROBOT_IDS } from '../shared/robots';
 import { AMMO_MAX, Game, MODE_INFO, SPECIAL_CD, DASH_CD, TICK } from '../shared/sim';
 import type { Difficulty, GameEvent, Input, MapId, ModeId, Robot, RobotId } from '../shared/types';
-import { sfx, toggleMute, unlockAudio, muted, getVolume, setVolume, setListener, chargeLevel, startAmbience, stopAmbience, lowHealth, announce } from './audio';
+import { preloadAudio, sampleUrls, sfx, toggleMute, unlockAudio, muted, getVolume, setVolume, setListener, chargeLevel, startAmbience, stopAmbience, lowHealth, announce } from './audio';
 import { Controls } from './input';
 import { Renderer } from './render';
 import { loadAssets, loadMap } from './assets';
@@ -509,7 +509,7 @@ function frame(now: number) {
     acc -= TICK;
     const input: Input = controls.enabled && !ended ? controls.read(assistTarget) : { mx: 0, mz: 0, aim: controls.yaw, pitch: 0.2, fire: false, dash: false, special: false };
     // throw toward whatever is under the crosshair (computed by the renderer each frame)
-    input.aim = renderer.aimYaw; input.pitch = renderer.aimPitch;
+    input.aim = renderer.aimYaw; input.pitch = renderer.aimPitch; input.tgt = renderer.aimTargetId;
     if (online) {
       if (online.readyState === WebSocket.OPEN) {
         online.send(JSON.stringify({ t: 'in', i: packInput(input) }));
@@ -537,6 +537,9 @@ function frame(now: number) {
   if (online && game.over === false && ended) { ended = false; hideResults(); controls.enabled = true; }
   void lastSnapAt;
   renderer.interp = !online;
+  renderer.touchAim = controls.touch;
+  renderer.stick = controls.touch ? controls.stick() : null;
+  controls.friction = renderer.aimFriction;
   renderer.alpha = Math.max(0, Math.min(1, acc / TICK));
   renderer.render(game, overAt ? dt * 0.25 : dt, controls.yaw, controls.pitch);
   {
@@ -566,9 +569,58 @@ buildMenu();
 requestAnimationFrame(frame);
 const playBtns = [$<HTMLButtonElement>('play-bots')];
 playBtns.forEach((b) => (b.disabled = true));
-loadAssets((p) => ($('load-note').textContent = `Loading fighters… ${Math.round(p * 100)}%`))
-  .then(() => { $('load-note').textContent = ''; playBtns.forEach((b) => (b.disabled = false)); buildMenu(); void loadMap('frostbyte').then(() => renderer.setShowcaseBackdrop('frostbyte')); })
-  .catch((e) => { $('load-note').textContent = 'Could not load the 3D models. Check your connection and reload.'; console.error(e); });
+
+// ---------- loading screen: download everything up front, then one tap starts audio + fullscreen ----------
+const TIPS = [
+  'Hold to charge a harder, faster throw. Tap for a quick one.',
+  'Hits in the air and to the head do extra damage.',
+  'Snowballs arc: aim a little higher at long range.',
+  'Dash sideways to dodge an incoming snowball.',
+  'Duck behind walls to break line of sight, then pop out and throw.',
+  'On phones: tap THROW to auto-aim at the nearest enemy, or drag it to aim yourself.',
+  'Pick up the green crosses to heal.',
+];
+let tipI = Math.floor(Math.random() * TIPS.length);
+const showTip = () => { $('ld-tip').textContent = 'TIP: ' + TIPS[tipI++ % TIPS.length]; };
+showTip();
+const tipTimer = setInterval(showTip, 3500);
+(async () => {
+  // weights roughly match download sizes (MB)
+  const parts = { fighters: 0, maps: 0, sounds: 0 };
+  const W = { fighters: 7.2, maps: 9.8, sounds: 0.8 };
+  const upd = () => {
+    const tot = W.fighters + W.maps + W.sounds;
+    const p = (parts.fighters * W.fighters + parts.maps * W.maps + parts.sounds * W.sounds) / tot;
+    $('ld-fill').style.width = `${Math.round(p * 100)}%`;
+    $('ld-text').textContent = `Loading… ${Math.round(p * 100)}%`;
+  };
+  const urls = sampleUrls().length;
+  let snd = 0, mapsDone = 0;
+  try {
+    await Promise.all([
+      loadAssets((p) => { parts.fighters = p; upd(); }),
+      ...MAP_IDS.map((id) => loadMap(id).then(() => { parts.maps = ++mapsDone / MAP_IDS.length; upd(); })),
+      preloadAudio(() => { parts.sounds = ++snd / urls; upd(); }),
+    ]);
+  } catch (e) {
+    console.error(e);
+    $('ld-text').textContent = 'Could not load the game. Check your connection and reload.';
+    return;
+  }
+  playBtns.forEach((b) => (b.disabled = false));
+  buildMenu();
+  renderer.setShowcaseBackdrop(store.map === 'random' ? 'frostbyte' : store.map);
+  renderer.prewarmShowcase();
+  $('ld-text').textContent = 'Ready';
+  $('ld-fill').style.width = '100%';
+  $('ld-go').classList.remove('hidden');
+})();
+$('ld-go').onclick = () => {
+  unlockAudio(); sfx.confirm(); goImmersive();
+  clearInterval(tipTimer);
+  $('loader').classList.add('out');
+  setTimeout(() => $('loader').remove(), 500);
+};
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

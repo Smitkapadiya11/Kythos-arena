@@ -15,7 +15,7 @@ await page.addInitScript(([mode,map])=>{
   // frame timing
   window.__ft=[]; let last=performance.now(); const f=()=>{ const n=performance.now(); window.__ft.push(n-last); last=n; requestAnimationFrame(f); }; requestAnimationFrame(f);
 },[mode,map]);
-await page.goto(url);
+await page.goto(url); await page.waitForSelector('#ld-go:not(.hidden)', { timeout: 90000 }); await page.click('#ld-go', { force: true }); await page.waitForTimeout(600);
 await page.waitForTimeout(1500);
 await page.click('#play-bots');
 for (let i=0;i<Number(secs);i++){

@@ -196,6 +196,18 @@ export class Renderer {
     }
   }
 
+  /** During the loading screen: build every map's sky lighting and push all textures to the GPU, so matches start without hitches. */
+  prewarmShowcase() {
+    for (const [id, mm] of mapModels) {
+      if (mm.sky) { this.skyEnvFor(id, mm.sky); this.renderer.initTexture(mm.sky); }
+      mm.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (!m) return;
+        for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap, m.emissiveMap]) if (t) this.renderer.initTexture(t);
+      });
+    }
+  }
+
   skyEnvFor(id: string, sky: THREE.Texture) {
     let e = this.skyEnv.get(id);
     if (!e) { e = this.pmrem.fromEquirectangular(sky).texture; this.skyEnv.set(id, e); }
@@ -649,12 +661,16 @@ export class Renderer {
   handleEvents(events: GameEvent[], g: Game) {
     for (const e of events) {
       switch (e.kind) {
-        case 'throw': { const v = this.robots.get(e.a!); if (v) rigEvents.throw(v.rig); break; }
+        case 'throw': {
+          const v = this.robots.get(e.a!); if (v) rigEvents.throw(v.rig);
+          if (e.a === this.meId) { this.shake = Math.max(this.shake, e.s === 'big' ? 0.12 : 0.06); this.fovPunch = e.s === 'big' ? 3 : 1.6; }
+          break;
+        }
         case 'splash': this.snowBurst(e.x, e.y ?? 0.1, e.z, e.s === 'big' ? 1.5 : 1); this.splat(g, e.x, e.y ?? 0, e.z, e.s === 'big' ? 1.4 : 1); break;
         case 'hit': {
           const t = g.robots.get(e.b!);
           this.snowBurst(e.x, (t?.y ?? 0) + 1.3, e.z, 1.2);
-          const v = this.robots.get(e.b!); if (v) rigEvents.hit(v.rig);
+          const v = this.robots.get(e.b!); if (v) { rigEvents.hit(v.rig); v.rig.flash = 1; }
           const heavy = Number((e.s ?? '').split(' ')[0]) >= 45 || (e.s ?? '').includes('head');
           if (e.b === this.meId) { this.shake = heavy ? 0.45 : 0.3; this.freeze = heavy ? 0.09 : 0.05; }
           if (e.a === this.meId) { this.freeze = heavy ? 0.08 : 0.04; this.kick = heavy ? 1 : 0.5; }
@@ -765,6 +781,11 @@ export class Renderer {
   hurt = 0;
   /** Positions at the previous sim tick, for interpolating between fixed 30 Hz steps. */
   realMap = false;
+  fovPunch = 0;
+  /** Aim assist state for the input layer: id of the locked enemy, and 0..1 slowdown near targets. */
+  aimTargetId = 0;
+  aimFriction = 0;
+  touchAim = false;
   prevPos = new Map<number, [number, number, number]>();
   alpha = 1;
   interp = false;
@@ -817,12 +838,57 @@ export class Renderer {
    * What you aim at is what you hit: cast a ray through the crosshair, find the enemy,
    * wall or ground under it, then pick the throw direction and lob angle that land there.
    */
+  stick: { manual: boolean; dx: number; dy: number; frac: number } | null = null;
+  /** Lead a moving target: iterate flight time -> predicted spot -> pitch. */
+  leadAim(me: Robot, mv: RobotView, target: RobotView) {
+    const c = me.freeCharges > 0 ? 1 : me.charging ? me.charge : 0;
+    const launchOff = ROBOTS[me.type].radius + 0.3;
+    const sx = mv.dx, sz = mv.dz;
+    let px = target.dx, pz = target.dz;
+    for (let i = 0; i < 3; i++) {
+      const dd = Math.max(0.5, Math.hypot(px - sx, pz - sz) - launchOff);
+      const p = pitchFor(dd, c);
+      const ft = throwRange(c, p).time * 0.9;
+      px = target.dx + target.vx * ft; pz = target.dz + target.vz * ft;
+      this.aimPitch = p;
+    }
+    this.aimYaw = Math.atan2(pz - sz, px - sx);
+  }
+  /** Touch throw stick: tap = best target automatically; drag = direction + distance, snapped onto enemies near that line. */
+  stickAim(g: Game, me: Robot, mv: RobotView) {
+    const st = this.stick!;
+    const sx = mv.dx, sz = mv.dz;
+    let yaw = this.camYaw, dist = 14;
+    if (st.manual) { yaw = this.camYaw + Math.atan2(st.dx, -st.dy); dist = 3 + st.frac * 27; }
+    let best: RobotView | null = null, bid = 0, bs = 1e9;
+    for (const r of g.robots.values()) {
+      if (!r.alive || r.id === me.id || !g.isEnemy(me, r)) continue;
+      const v = this.robots.get(r.id);
+      if (!v || !v.rig.root.visible) continue;
+      const dx = v.dx - sx, dz = v.dz - sz, d = Math.hypot(dx, dz);
+      if (d > 32 || d < 0.5) continue;
+      const ang = Math.abs(Math.atan2(Math.sin(Math.atan2(dz, dx) - yaw), Math.cos(Math.atan2(dz, dx) - yaw)));
+      const o = new THREE.Vector3(sx, 1.4, sz), n = new THREE.Vector3(dx / d, 0, dz / d);
+      if (this.rayWalls(o, n, d) < d - 0.8) continue;
+      let score: number;
+      if (st.manual) { if (ang > 0.28 + Math.atan(1 / d)) continue; score = ang * 30 + Math.abs(d - dist) * 0.3; }
+      else { if (ang > 1.9) continue; score = d + ang * 9; }
+      if (score < bs) { bs = score; best = v; bid = r.id; }
+    }
+    this.aimTargetId = bid; this.aimLocked = !!best; this.aimFriction = 0;
+    if (best) { this.leadAim(me, mv, best); return; }
+    const c = me.freeCharges > 0 ? 1 : me.charging ? me.charge : 0;
+    this.aimYaw = yaw;
+    this.aimPitch = pitchFor(Math.max(0.5, dist - ROBOTS[me.type].radius - 0.3), c);
+  }
+
   computeAim(g: Game, me: Robot | undefined, mv: RobotView | undefined) {
     if (!me || !mv) return;
+    if (this.stick) { this.stickAim(g, me, mv); return; }
     const o = this.camera.position;
     const dir = new THREE.Vector3();
     this.camera.getWorldDirection(dir);
-    let best = 80, locked = false, target: RobotView | null = null;
+    let best = 80, locked = false, target: RobotView | null = null, tid = 0;
     // enemies as upright cylinders (radius 0.7, height 2.1)
     for (const r of g.robots.values()) {
       if (!r.alive || r.id === me.id || !g.isEnemy(me, r)) continue;
@@ -834,10 +900,36 @@ export class Renderer {
       if (disc < 0 || a < 1e-6) continue;
       const t = (-b - Math.sqrt(disc)) / (2 * a);
       const y = o.y + dir.y * t;
-      if (t > 0 && t < best && y > v.dy && y < v.dy + 2.3) { best = t; locked = true; target = v; }
+      if (t > 0 && t < best && y > v.dy && y < v.dy + 2.3) { best = t; locked = true; target = v; tid = r.id; }
     }
     const wd = this.rayWalls(o, dir, best);
-    if (wd < best) { best = wd; locked = false; target = null; }
+    if (wd < best) { best = wd; locked = false; target = null; tid = 0; }
+    // Aim assist (magnetism): no direct hit -> lock the visible enemy closest to the crosshair inside a cone.
+    // Cone is wider on touch and for far targets (they're small on screen).
+    this.aimFriction = 0;
+    {
+      let bestAng = 1e9, bv: RobotView | null = null, bid = 0, bdist = 0;
+      const _t = new THREE.Vector3();
+      for (const r of g.robots.values()) {
+        if (!r.alive || r.id === me.id || !g.isEnemy(me, r)) continue;
+        const v = this.robots.get(r.id);
+        if (!v || !v.rig.root.visible) continue;
+        _t.set(v.dx - o.x, v.dy + 1.2 - o.y, v.dz - o.z);
+        const dist = _t.length();
+        if (dist > 45 || dist < 1) continue;
+        const ang = _t.angleTo(dir);
+        const cone = (this.touchAim ? 0.16 : 0.05) + Math.atan(0.9 / dist);
+        if (ang < cone * 1.6 && ang < bestAng) {
+          const n = _t.clone().normalize();
+          if (this.rayWalls(o, n, dist) < dist - 0.8) continue; // hidden behind cover
+          bestAng = ang; bv = v; bid = r.id; bdist = dist;
+          this.aimFriction = Math.max(this.aimFriction, 1 - ang / (cone * 1.6));
+          if (ang > cone) bv = null; // close enough for friction, not for lock
+        }
+      }
+      if (!target && bv) { target = bv; tid = bid; locked = true; best = bdist; }
+    }
+    this.aimTargetId = tid;
     if (dir.y < -1e-3) { const tg = -o.y / dir.y; if (tg < best) { best = tg; locked = false; target = null; } }
     let px = o.x + dir.x * best, pz = o.z + dir.z * best;
     const sx = mv.dx, sz = mv.dz;
@@ -891,10 +983,16 @@ export class Renderer {
       const kv = Math.min(1, dt * 10), idt = 1 / Math.max(dt, 1e-3);
       v.vx += ((v.dx - ox) * idt - v.vx) * kv;
       v.vz += ((v.dz - oz) * idt - v.vz) * kv;
-      const aim = r.id === this.meId ? yaw : r.aim;
-      let da = aim - v.daim;
+      // Facing: run toward where you're going; square up to the target only while winding up / throwing
+      // (orient-to-movement vs. strafe mode, the standard third-person split). No more crab-walking.
+      const aiming = r.charging || v.rig.throwT > 0 || v.windup > 0.05;
+      const spd = Math.hypot(v.vx, v.vz);
+      const aimDir = r.id === this.meId ? this.aimYaw : r.aim;
+      const face = aiming || !r.alive ? aimDir : spd > 1.0 ? Math.atan2(v.vz, v.vx) : v.daim;
+      let da = face - v.daim;
       da = Math.atan2(Math.sin(da), Math.cos(da));
-      v.daim += da * (r.id === this.meId ? 1 : k);
+      v.daim += da * (1 - Math.exp(-dt * (aiming ? 22 : 11)));
+      void yaw;
       if (r.alive && v.deadT >= 0) { v.deadT = -1; rigEvents.respawn(v.rig); } // respawned
       const hiddenFromMe = g.hidden(r) && me && g.isEnemy(me, r) && Math.hypot(me.x - r.x, me.z - r.z) > 4;
       const show = (r.alive || (v.deadT >= 0 && v.deadT < 2.6)) && !hiddenFromMe;
@@ -1047,7 +1145,8 @@ export class Renderer {
     camPos.x += (Math.random() - 0.5) * this.shake * 0.4;
     camPos.y += (Math.random() - 0.5) * this.shake * 0.4;
     this.kick = Math.max(0, this.kick - dtReal * 5);
-    const fov0 = innerWidth < innerHeight ? 80 : 66;
+    this.fovPunch = Math.max(0, this.fovPunch - dtReal * 12);
+    const fov0 = (innerWidth < innerHeight ? 80 : 66) + this.fovPunch;
     if (Math.abs(this.camera.fov - (fov0 - this.kick * 4)) > 0.01) { this.camera.fov = fov0 - this.kick * 4; this.camera.updateProjectionMatrix(); }
     this.camera.position.copy(camPos);
     this.camera.lookAt(pivot.clone().addScaledVector(fwd, 12));

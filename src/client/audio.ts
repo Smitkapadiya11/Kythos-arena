@@ -96,6 +96,21 @@ function impulse(c: AudioContext, secs: number, decay: number) {
   return b;
 }
 
+/** Download all sound files ahead of time (bytes only: decoding needs the audio context, created on first tap). */
+const fetched = new Map<string, Promise<ArrayBuffer | null>>();
+function fetchSample(url: string) {
+  let p = fetched.get(url);
+  if (!p) { p = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null); fetched.set(url, p); }
+  return p;
+}
+export function sampleUrls() {
+  const base = import.meta.env.BASE_URL + 'sfx/';
+  return Object.entries(MANIFEST).flatMap(([name, n]) => Array.from({ length: n }, (_, i) => base + (n === 1 ? `${name}.ogg` : `${name}_${i}.ogg`)));
+}
+export async function preloadAudio(onEach?: () => void) {
+  await Promise.all(sampleUrls().map((u) => fetchSample(u).then(() => onEach?.())));
+}
+
 async function loadSamples() {
   if (!ctx) return;
   const base = import.meta.env.BASE_URL + 'sfx/';
@@ -104,9 +119,9 @@ async function loadSamples() {
     for (let i = 0; i < n; i++) {
       const url = base + (n === 1 ? `${name}.ogg` : `${name}_${i}.ogg`);
       try {
-        const r = await fetch(url);
-        if (!r.ok) continue;
-        list.push(await ctx!.decodeAudioData(await r.arrayBuffer()));
+        const bytes = await fetchSample(url);
+        if (!bytes) continue;
+        list.push(await ctx!.decodeAudioData(bytes.slice(0)));
       } catch { /* missing sample: synthesized fallback is used */ }
     }
     if (list.length) buffers.set(name, list);
