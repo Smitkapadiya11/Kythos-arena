@@ -1,3 +1,4 @@
+import { findCover, findPath } from './nav';
 import { ROBOTS } from './robots';
 import { type Game, segHitsRect, pitchFor, throwRange } from './sim';
 import type { Difficulty, Input, Robot } from './types';
@@ -27,6 +28,11 @@ export class BotBrain {
   dodgeZ = 0;
   dodgeTimer = 0;
   aimJitter = 0;
+  // navigation
+  path: { x: number; z: number }[] = [];
+  pathGoal = { x: 0, z: 0 };
+  pathTimer = 0;
+  retreatUntil = 0;
   out: Input = { mx: 0, mz: 0, aim: 0, pitch: 0.2, fire: false, dash: false, special: false };
 
   constructor(id: number, diff: Difficulty) {
@@ -59,7 +65,7 @@ export class BotBrain {
       const h = hunters.get(o.id) ?? 0;
       score += h * 10 + (h >= 2 ? 40 : 0);
       // humans are not the default target: bots fight each other unless you are close or hit them
-      if (!o.isBot && !revenge && o.id !== this.focusId) score += 10;
+      if (!o.isBot && !revenge && o.id !== this.focusId) score += 5;
       if (g.time < o.spawnProtectUntil) score += 30;
       if (score < bestScore) { bestScore = score; best = o; }
     }
@@ -148,6 +154,31 @@ export class BotBrain {
     } else {
       gx = -me.x; gz = -me.z;
     }
+    // Tactical navigation: A* around cover when the direct line is blocked, retreat to cover when hurt
+    let navGoal: { x: number; z: number } | null = null;
+    if (this.dodgeTimer <= 0) {
+      if (tgt && lowHp && this.canSee(g, me, tgt) && Math.hypot(tgt.x - me.x, tgt.z - me.z) < 14 && g.time > this.retreatUntil - 4) {
+        const c = findCover(g, me.x, me.z, tgt.x, tgt.z, (ax, az, bx, bz) => !g.walls.some((w) => w.h >= 2 && segHitsRect(ax, az, bx, bz, w)));
+        if (c) { navGoal = c; this.retreatUntil = g.time + 3; }
+      } else if (g.time < this.retreatUntil && this.path.length) {
+        navGoal = this.pathGoal;
+      } else if (pickup && lowHp && pickup.kind === 'repair' && pkDist >= 7) {
+        navGoal = pickup;
+      } else if (tgt && !this.canSee(g, me, tgt)) {
+        navGoal = tgt;
+      }
+    }
+    if (navGoal) {
+      this.pathTimer -= dt;
+      const moved = Math.hypot(navGoal.x - this.pathGoal.x, navGoal.z - this.pathGoal.z) > 2.5;
+      if (this.pathTimer <= 0 || moved || !this.path.length) {
+        this.path = findPath(g, me.x, me.z, navGoal.x, navGoal.z) ?? [];
+        this.pathGoal = { x: navGoal.x, z: navGoal.z };
+        this.pathTimer = 0.5 + Math.random() * 0.3;
+      }
+      while (this.path.length > 1 && Math.hypot(this.path[0].x - me.x, this.path[0].z - me.z) < 1.0) this.path.shift();
+      if (this.path.length) { gx = this.path[0].x - me.x; gz = this.path[0].z - me.z; }
+    } else this.path = [];
     const [mx, mz] = this.steer(g, me, gx, gz);
     out.mx = mx; out.mz = mz;
 

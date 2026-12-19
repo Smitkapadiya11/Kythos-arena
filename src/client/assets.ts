@@ -173,6 +173,7 @@ export interface RobotRig {
   bones: { pelvis?: THREE.Object3D; spine: THREE.Object3D[]; head?: THREE.Object3D };
   twist: number; lean: number; roll: number; back: number; prevYaw: number;
   phase: number; prevPhase: number; contacts: [number, number]; moveW: number; stepped: number;
+  rag: Ragdoll | null;
 }
 
 /** Phases (0..1) of the Run cycle where each foot is planted, found by sampling foot height. */
@@ -240,7 +241,7 @@ export function makeRig(type: RobotId, teamColor: number): RobotRig {
     root, model, teamMat, mixer, lower, upper, charge, throwA, dash, hit, death, jumpLo, jumpUp, slideLo, slideUp,
     air: 0, slideW: 0, throwT: 0, hitT: 0, dashT: 0, dead: false,
     bones: { pelvis: model.getObjectByName('pelvis') ?? undefined, spine, head: model.getObjectByName('head') ?? undefined },
-    twist: 0, lean: 0, roll: 0, back: 0, prevYaw: 0, phase: 0, prevPhase: 0, contacts: footContacts(type, tpl), moveW: 0, stepped: 0,
+    twist: 0, lean: 0, roll: 0, back: 0, prevYaw: 0, phase: 0, prevPhase: 0, contacts: footContacts(type, tpl), moveW: 0, stepped: 0, rag: null,
   };
 }
 
@@ -252,9 +253,119 @@ export const rigEvents = {
   throw(r: RobotRig) { trigger(r.throwA, 1.6); r.throwT = r.throwA.getClip().duration / 1.6; },
   hit(r: RobotRig) { trigger(r.hit, 1.4); r.hitT = r.hit.getClip().duration / 1.4; },
   dash(r: RobotRig) { trigger(r.dash, 1.5); r.dashT = 0.34; },
-  death(r: RobotRig) { r.dead = true; trigger(r.death, 1.15); },
-  respawn(r: RobotRig) { r.dead = false; r.death.stop(); r.hit.stop(); r.dash.stop(); r.throwA.stop(); },
+  death(r: RobotRig, dirX = 0, dirZ = 0, power = 0) {
+    r.dead = true;
+    if (power > 0) { r.mixer.update(0); r.rag = new Ragdoll(r.model, dirX, dirZ, power); }
+    else trigger(r.death, 1.15);
+  },
+  respawn(r: RobotRig) { r.rag = null; r.dead = false; r.death.stop(); r.hit.stop(); r.dash.stop(); r.throwA.stop(); },
 };
+
+
+// ---------- physics ragdoll (Verlet particles + distance constraints) ----------
+const RD = ['pelvis', 'spine_03', 'neck_01', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r'] as const;
+type RdName = (typeof RD)[number];
+const LINKS: [RdName, RdName, number][] = [
+  ['pelvis', 'spine_03', 1], ['spine_03', 'neck_01', 1], ['neck_01', 'head', 1],
+  ['spine_03', 'upperarm_l', 1], ['upperarm_l', 'lowerarm_l', 1], ['lowerarm_l', 'hand_l', 1],
+  ['spine_03', 'upperarm_r', 1], ['upperarm_r', 'lowerarm_r', 1], ['lowerarm_r', 'hand_r', 1],
+  ['pelvis', 'thigh_l', 1], ['thigh_l', 'calf_l', 1], ['calf_l', 'foot_l', 1],
+  ['pelvis', 'thigh_r', 1], ['thigh_r', 'calf_r', 1], ['calf_r', 'foot_r', 1],
+  // stiffeners keep the torso a solid block
+  ['upperarm_l', 'upperarm_r', 1], ['thigh_l', 'thigh_r', 1], ['upperarm_l', 'thigh_l', 0.6], ['upperarm_r', 'thigh_r', 0.6],
+  ['upperarm_l', 'thigh_r', 0.4], ['upperarm_r', 'thigh_l', 0.4], ['pelvis', 'neck_01', 0.8], ['neck_01', 'upperarm_l', 1], ['neck_01', 'upperarm_r', 1],
+];
+// which particle each bone points at
+const AIM: [string, RdName][] = [
+  ['spine_01', 'neck_01'], ['neck_01', 'head'],
+  ['upperarm_l', 'lowerarm_l'], ['lowerarm_l', 'hand_l'], ['upperarm_r', 'lowerarm_r'], ['lowerarm_r', 'hand_r'],
+  ['thigh_l', 'calf_l'], ['calf_l', 'foot_l'], ['thigh_r', 'calf_r'], ['calf_r', 'foot_r'],
+];
+const CHILD: Record<string, string> = { spine_01: 'spine_02', neck_01: 'head', upperarm_l: 'lowerarm_l', lowerarm_l: 'hand_l', upperarm_r: 'lowerarm_r', lowerarm_r: 'hand_r', thigh_l: 'calf_l', calf_l: 'foot_l', thigh_r: 'calf_r', calf_r: 'foot_r' };
+
+export class Ragdoll {
+  p: THREE.Vector3[] = []; o: THREE.Vector3[] = []; rest: number[] = [];
+  bones = new Map<string, THREE.Object3D>();
+  floor = 0; t = 0; asleep = false;
+  constructor(model: THREE.Object3D, dirX: number, dirZ: number, power: number) {
+    model.updateMatrixWorld(true);
+    for (const n of new Set([...RD, ...AIM.map((a) => a[0]), ...Object.values(CHILD), 'spine_02'])) {
+      const b = model.getObjectByName(n); if (b) this.bones.set(n, b);
+    }
+    const v = new THREE.Vector3();
+    let minY = 1e9;
+    for (const n of RD) {
+      const b = this.bones.get(n);
+      const w = b ? b.getWorldPosition(v).clone() : new THREE.Vector3();
+      this.p.push(w);
+      minY = Math.min(minY, w.y);
+    }
+    this.floor = minY - 0.06;
+    // initial velocity: shove along the hit direction, more on the upper body, a little lift and spin
+    for (let i = 0; i < RD.length; i++) {
+      const n = RD[i], upper = /spine|neck|head|arm|hand/.test(n) ? 1 : 0.45;
+      const k = power * upper;
+      const vel = new THREE.Vector3(dirX * k, (n === 'head' ? 1.2 : 0.6) * power * 0.35, dirZ * k);
+      vel.x += (Math.random() - 0.5) * 0.8; vel.z += (Math.random() - 0.5) * 0.8;
+      this.o.push(this.p[i].clone().addScaledVector(vel, -1 / 60));
+    }
+    for (const [a, b] of LINKS) this.rest.push(this.p[RD.indexOf(a)].distanceTo(this.p[RD.indexOf(b)]));
+  }
+  step(dt: number) {
+    if (this.asleep) return;
+    this.t += dt;
+    const sub = 3, h = Math.min(dt, 1 / 30) / sub;
+    for (let s = 0; s < sub; s++) {
+      for (let i = 0; i < this.p.length; i++) {
+        const p = this.p[i], o = this.o[i];
+        const vx = (p.x - o.x) * 0.992, vy = (p.y - o.y) * 0.992, vz = (p.z - o.z) * 0.992;
+        o.copy(p);
+        p.x += vx; p.y += vy - 18 * h * h; p.z += vz;
+        const r = RD[i] === 'head' ? 0.1 : 0.07;
+        if (p.y < this.floor + r) { p.y = this.floor + r; p.x -= vx * 0.35; p.z -= vz * 0.35; } // ground contact + friction
+      }
+      for (let it = 0; it < 6; it++) {
+        for (let k = 0; k < LINKS.length; k++) {
+          const [a, b, stiff] = LINKS[k];
+          const pa = this.p[RD.indexOf(a)], pb = this.p[RD.indexOf(b)];
+          const dx = pb.x - pa.x, dy = pb.y - pa.y, dz = pb.z - pa.z;
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+          const f = ((d - this.rest[k]) / d) * 0.5 * stiff;
+          pa.x += dx * f; pa.y += dy * f; pa.z += dz * f;
+          pb.x -= dx * f; pb.y -= dy * f; pb.z -= dz * f;
+        }
+      }
+    }
+    if (this.t > 3.5) this.asleep = true;
+  }
+  /** Pose the skeleton from the particles. */
+  apply() {
+    const pel = this.bones.get('pelvis');
+    if (!pel || !pel.parent) return;
+    const pp = this.p[0];
+    pel.parent.updateWorldMatrix(true, false);
+    pel.position.copy(pel.parent.worldToLocal(pp.clone()));
+    pel.updateMatrixWorld(true);
+    this.aim(pel, this.bones.get('spine_02'), this.p[RD.indexOf('spine_03')]);
+    for (const [bn, target] of AIM) {
+      const b = this.bones.get(bn), c = this.bones.get(CHILD[bn]);
+      if (b && c) this.aim(b, c, this.p[RD.indexOf(target)]);
+    }
+  }
+  private aim(b: THREE.Object3D, c: THREE.Object3D | undefined, target: THREE.Vector3) {
+    if (!c || !b.parent) return;
+    b.updateWorldMatrix(true, false);
+    const bw = new THREE.Vector3().setFromMatrixPosition(b.matrixWorld);
+    const cw = c.getWorldPosition(new THREE.Vector3());
+    const cur = cw.sub(bw).normalize(), tgt = target.clone().sub(bw).normalize();
+    if (cur.lengthSq() < 1e-6 || tgt.lengthSq() < 1e-6) return;
+    const dq = new THREE.Quaternion().setFromUnitVectors(cur, tgt);
+    const wq = b.getWorldQuaternion(new THREE.Quaternion());
+    const pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
+    b.quaternion.copy(pq.invert().multiply(dq.multiply(wq)));
+    b.updateMatrixWorld(true);
+  }
+}
 
 const RUN_STRIDE = 1.93; // metres covered by one mocap Run cycle
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _up = new THREE.Vector3(), _ax = new THREE.Vector3();
@@ -278,6 +389,7 @@ function turnBone(b: THREE.Object3D, worldAxis: THREE.Vector3, ang: number) {
  * acceleration, bank into turns, and keep the head stabilised on the target.
  */
 export function updateRig(r: RobotRig, dt: number, fwd: number, side: number, windup: number, airborne = false, sliding = false, yaw = 0) {
+  if (r.rag) { r.rag.step(dt); r.rag.apply(); return; }
   const airT = airborne ? 1 : 0, slT = sliding ? 1 : 0;
   if (airT && r.air < 0.05) { r.jumpLo.reset().play(); r.jumpUp.reset().play(); }
   if (slT && r.slideW < 0.05) { r.slideLo.reset().play(); r.slideUp.reset().play(); }

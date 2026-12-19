@@ -642,7 +642,14 @@ export class Renderer {
         }
         case 'kill': {
           this.burst(e.x, 1.2, e.z, 0xffc040, 40, 9);
-          const v = this.robots.get(e.b!); if (v) { v.deadT = 0; rigEvents.death(v.rig); }
+          const v = this.robots.get(e.b!);
+          if (v) {
+            v.deadT = 0;
+            const k = g.robots.get(e.a!), t = g.robots.get(e.b!);
+            let dx = 0, dz = 0;
+            if (k && t) { dx = t.x - k.x; dz = t.z - k.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; }
+            rigEvents.death(v.rig, dx, dz, k && t ? 5.5 + Math.random() * 2.5 : 0);
+          }
           if (e.b === this.meId) this.shake = 0.5;
           break;
         }
