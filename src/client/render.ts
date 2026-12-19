@@ -144,12 +144,15 @@ export class Renderer {
     const real = mapModels.get(m.id);
     if (real?.sky) {
       this.scene.background = real.sky;
+      this.scene.backgroundIntensity = m.id === 'magma' ? 0.22 : m.id === 'neon' ? 0.7 : 1;
+      this.scene.environmentIntensity = m.id === 'magma' ? 0.5 : 1;
       let env = this.skyEnv.get(m.id);
       if (!env) { env = this.pmrem.fromEquirectangular(real.sky).texture; this.skyEnv.set(m.id, env); }
       this.scene.environment = env;
       this.scene.fog = new THREE.Fog(m.fog, 70, 320);
     } else {
       this.scene.environment = this.roomEnv;
+      this.scene.backgroundIntensity = 1; this.scene.environmentIntensity = 1;
       this.scene.background = new THREE.Color(m.sky);
       this.scene.fog = new THREE.Fog(m.fog, 40, 140);
       this.world.add(skyDome(m.sky, m.fog));

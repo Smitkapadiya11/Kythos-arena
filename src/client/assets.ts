@@ -263,7 +263,7 @@ export function makeProp(name: string): THREE.Object3D | null {
 }
 
 // ---------- realistic maps (Blender + Poly Haven CC0 textures) ----------
-const MAP_MODELS = new Set(['rustyard']);
+const MAP_MODELS = new Set(['rustyard', 'frostbyte', 'neon', 'ruins', 'magma']);
 export const mapModels = new Map<string, { scene: THREE.Object3D; sky: THREE.Texture | null }>();
 export async function loadMap(id: string): Promise<void> {
   if (!MAP_MODELS.has(id) || mapModels.has(id)) return;
