@@ -25,8 +25,8 @@ const listener = { x: 0, y: 0, z: 0 };
 const MANIFEST: Record<string, number> = {
   step_snow: 5, step_concrete: 5, step_grass: 5, step_metal: 5, step_rock: 5,
   land: 3, whoosh: 4, throw_big: 2, snow_hit: 5, body_hit: 4, splat: 5, headshot: 1, hitmark: 1,
-  kill: 1, death: 2, pickup: 1, dash: 2, special: 1, erupt: 2, click: 1, hover: 1, confirm: 1,
-  vo_go: 1, vo_ready: 1, vo_1: 1, vo_2: 1, vo_3: 1, vo_victory: 1, vo_defeat: 1, vo_knockout: 1, vo_double: 1, vo_triple: 1, vo_unstoppable: 1, vo_headshot: 1,
+  death: 2, pickup: 1, dash: 2, click: 1, hover: 1, confirm: 1,
+  vo_go: 1, vo_ready: 1, vo_1: 1, vo_2: 1, vo_3: 1, vo_victory: 1, vo_defeat: 1, vo_draw: 1, vo_double: 1, vo_triple: 1, vo_unstoppable: 1, vo_hurry: 1, vo_timeover: 1,
 };
 
 export function unlockAudio() {

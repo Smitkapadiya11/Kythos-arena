@@ -1,6 +1,35 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+
+/** Final grade in display space: filmic contrast, saturation, warm/cool split, vignette, chromatic fringe on impact. */
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, sat: { value: 1.12 }, contrast: { value: 1.08 }, vig: { value: 0.32 }, ca: { value: 0 }, tint: { value: new THREE.Vector3(1.02, 1.0, 0.98) }, hurt: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float sat, contrast, vig, ca, hurt; uniform vec3 tint; varying vec2 vUv;
+    void main(){
+      vec2 d = vUv - 0.5;
+      vec3 c;
+      if (ca > 0.0005) { c.r = texture2D(tDiffuse, vUv + d * ca).r; c.g = texture2D(tDiffuse, vUv).g; c.b = texture2D(tDiffuse, vUv - d * ca).b; }
+      else c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, sat);
+      c = (c - 0.5) * contrast + 0.5;
+      // split toning: cool shadows, warm highlights
+      c *= mix(vec3(0.97, 1.0, 1.05), tint, smoothstep(0.2, 0.8, l));
+      float v = smoothstep(0.85, 0.25, length(d) * (1.0 + vig));
+      c *= mix(1.0, v, vig * 1.6);
+      c = mix(c, c * vec3(1.25, 0.6, 0.6), hurt * (1.0 - v) );
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+};
 import { HALF } from '../shared/maps';
 import { ROBOTS } from '../shared/robots';
 import { type Game, launch, GRAVITY, LAUNCH_Y, inRect, pitchFor, throwRange } from '../shared/sim';
@@ -110,6 +139,7 @@ export class Renderer {
     this.landRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.7, 28), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }));
     this.landRing.rotation.x = -Math.PI / 2;
     this.glowTex = makeGlowTexture();
+    this.setupPost();
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -123,6 +153,7 @@ export class Renderer {
     this.quality = q;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'low' ? 1 : this.mobile ? 1.5 : 2));
     this.renderer.shadowMap.enabled = q === 'high';
+    this.composer?.dispose(); this.gtao = null; this.setupPost();
     this.resize();
   }
 
@@ -224,12 +255,40 @@ export class Renderer {
     this.renderer.render(sc.scene, sc.cam);
   }
 
+  composer: EffectComposer | null = null;
+  bloom!: UnrealBloomPass;
+  gtao: GTAOPass | null = null;
+  grade!: ShaderPass;
+  renderPass!: RenderPass;
+  setupPost() {
+    const w = innerWidth, h = innerHeight;
+    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.mobile ? 0 : 4 });
+    const c = new EffectComposer(this.renderer, rt);
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    c.addPass(this.renderPass);
+    if (!this.mobile && this.quality === 'high') {
+      this.gtao = new GTAOPass(this.scene, this.camera, w, h);
+      this.gtao.blendIntensity = 0.85;
+      this.gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 12 });
+      this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
+      c.addPass(this.gtao);
+    }
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.32, 0.45, 1.0);
+    c.addPass(this.bloom);
+    c.addPass(new OutputPass());
+    this.grade = new ShaderPass(GradeShader);
+    c.addPass(this.grade);
+    this.composer = c;
+  }
+
   resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 80 : 66;
     this.camera.updateProjectionMatrix();
+    this.composer?.setSize(w, h);
+    this.composer?.setPixelRatio(this.renderer.getPixelRatio());
   }
 
   clear() {
@@ -674,6 +733,15 @@ export class Renderer {
     if (v.wasAir && !air && r.alive) this.onLand?.(r);
     v.wasAir = air;
   }
+  hurt = 0;
+  postRender(dt: number) {
+    if (!this.composer || this.quality === 'low') { this.renderer.render(this.scene, this.camera); return; }
+    const u = this.grade.uniforms;
+    u.ca.value = Math.max(0, u.ca.value - dt * 0.08) ;
+    if (this.freeze > 0) u.ca.value = Math.max(u.ca.value, 0.012);
+    u.hurt.value += (this.hurt - u.hurt.value) * Math.min(1, dt * 4);
+    this.composer.render(dt);
+  }
   private _pv = new THREE.Vector3();
   project(x: number, y: number, z: number) {
     const v = this._pv.set(x, y, z).project(this.camera);
@@ -920,7 +988,7 @@ export class Renderer {
     this.sun.position.set(this.camTarget.x - 18, 40, this.camTarget.z + 12);
     this.sun.target.position.set(this.camTarget.x, 0, this.camTarget.z);
 
-    this.renderer.render(this.scene, this.camera);
+    this.postRender(dtReal);
 
     // Labels
     const w = innerWidth, h = innerHeight;

@@ -415,6 +415,7 @@ function boardHtml(g: Game) {
 }
 
 let hudTick = 0;
+let overAt = 0, hurried = false;
 function updateHud(g: Game) {
   const me = g.robots.get(meId);
   $('timer').textContent = fmtTime(g.duration - g.time);
@@ -427,6 +428,7 @@ function updateHud(g: Game) {
   if (me) {
     $('hp-fill').style.width = `${(me.hp / me.maxHp) * 100}%`;
     $('vignette').style.opacity = me.alive ? String(Math.max(0, (0.45 - me.hp / me.maxHp) * 2)) : '0';
+    renderer.hurt = me.alive ? Math.max(0, (0.5 - me.hp / me.maxHp) * 2) : 0;
     $('shield-fill').style.width = `${(me.shield / me.maxHp) * 100}%`;
     $('hp-text').textContent = `${Math.ceil(me.hp)} / ${me.maxHp}${me.shield > 0 ? ` +${Math.ceil(me.shield)}` : ''}`;
     let pips = '';
@@ -468,6 +470,9 @@ function showResults(g: Game) {
     title = g.teamScore[0] === g.teamScore[1] ? 'Draw' : won ? 'Victory!' : 'Defeat';
   } else if (me && g.standings()[0]?.id === meId) title = 'You win!';
   $('results-title').textContent = title;
+  if (/draw/i.test(title)) announce('draw', "It's a tie");
+  else if (/victory|win/i.test(title)) announce('victory', 'You win');
+  else announce('defeat', 'You lose');
   $('results-table').innerHTML = boardHtml(g);
   $('results-note').textContent = online ? 'Next match starts automatically in a few seconds…' : '';
   $('again').textContent = online ? 'Keep playing' : 'Play again';
@@ -507,10 +512,17 @@ function frame(now: number) {
       handleEvents(game.events);
     }
   }
-  if (game.over && !ended) showResults(game);
+  if (game.over && !ended) {
+    // final moments in slow motion, then the results
+    if (!overAt) { overAt = now; if (game.duration - game.time <= 0.1) announce('timeover', 'Time over'); }
+    if (now - overAt > 1800) { overAt = 0; showResults(game); }
+  }
+  const left = game.duration - game.time;
+  if (!game.over && left < 30 && left > 29 && !hurried) { hurried = true; announce('hurry', 'Hurry up'); }
+  if (left > 31) hurried = false;
   if (online && game.over === false && ended) { ended = false; hideResults(); controls.enabled = true; }
   void lastSnapAt;
-  renderer.render(game, dt, controls.yaw, controls.pitch);
+  renderer.render(game, overAt ? dt * 0.25 : dt, controls.yaw, controls.pitch);
   {
     const c = renderer.camera, me = game.robots.get(meId);
     setListener(c.position.x, c.position.y, c.position.z, Math.cos(renderer.camYaw), Math.sin(renderer.camYaw));
