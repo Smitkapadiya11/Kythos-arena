@@ -166,7 +166,19 @@ $('play-bots').onclick = () => playClicked();
 $('play-online').onclick = () => { unlockAudio(); startOnline(); };
 $('again').onclick = () => { unlockAudio(); online ? hideResults() : startOffline(); };
 $('to-menu').onclick = () => toMenu();
-$('btn-menu').onclick = () => toMenu();
+$('btn-menu').onclick = () => pause(true);
+let paused = false, wasLocked = false;
+function pause(on: boolean) {
+  if (on && (!game || ended)) return;
+  paused = on;
+  $('pause').classList.toggle('hidden', !on);
+  if (on) { controls.releaseLock(); chargeLevel(0); }
+  else if (!controls.touch) controls.requestLock();
+}
+$('pause-resume').onclick = () => { sfx.click(); pause(false); };
+$('pause-settings').onclick = () => { sfx.click(); openSettings(); };
+$('pause-leave').onclick = () => { sfx.click(); pause(false); controls.releaseLock(); toMenu(); };
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && game && !ended && !controls.locked) pause(!paused); });
 $('btn-mute').onclick = () => { $('btn-mute').innerHTML = toggleMute() ? '&#128263;' : '&#128266;'; };
 $('btn-mute').innerHTML = muted ? '&#128263;' : '&#128266;';
 $('score').onclick = () => { showBoard = !showBoard; };
@@ -275,6 +287,7 @@ function closeOnline() {
 }
 
 function toMenu() {
+  paused = false; $('pause').classList.add('hidden'); wasLocked = false;
   stopAmbience(); chargeLevel(0);
   closeOnline();
   ready = false;
@@ -490,9 +503,9 @@ function frame(now: number) {
   if (dt > 0.25) dt = 0.25;
   if (!game || !ready) { if (!$('menu').classList.contains('hidden')) renderer.renderShowcase(dt); return; }
 
-  if (!online && performance.now() < countdownUntil) acc = 0;
+  if ((!online && performance.now() < countdownUntil) || (paused && !online)) acc = 0;
   acc += dt;
-  while (acc >= TICK && !( !online && performance.now() < countdownUntil)) {
+  while (acc >= TICK && !(!online && (paused || performance.now() < countdownUntil))) {
     acc -= TICK;
     const input: Input = controls.enabled && !ended ? controls.read(assistTarget) : { mx: 0, mz: 0, aim: controls.yaw, pitch: 0.2, fire: false, dash: false, special: false };
     // throw toward whatever is under the crosshair (computed by the renderer each frame)
@@ -538,7 +551,13 @@ function frame(now: number) {
 }
 
 const minimapCtx = $<HTMLCanvasElement>('minimap').getContext('2d')!;
-controls.onLockChange = (l) => document.body.classList.toggle('unlocked', !l);
+controls.onLockChange = (l) => {
+  document.body.classList.toggle('unlocked', !l);
+  // losing the mouse mid-match (Esc, alt-tab) pauses instead of leaving the player stranded
+  if (!l && wasLocked && game && !ended && !paused && $('settings').classList.contains('hidden')) pause(true);
+  wasLocked = l;
+  if (l && paused) pause(false);
+};
 document.body.classList.add('unlocked');
 if (renderer.mobile) document.documentElement.classList.add('coarse');
 if (lsGet('ss_gfx') === 'low') renderer.setQuality('low');

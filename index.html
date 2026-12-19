@@ -19,7 +19,7 @@
     <!-- HUD -->
     <div id="hud" class="hidden">
       <div id="top">
-        <button id="btn-menu" class="iconbtn" aria-label="Leave match">&#9776;</button>
+        <button id="btn-menu" class="iconbtn" aria-label="Pause">&#10074;&#10074;</button>
         <div id="score"></div>
         <div id="timer">5:00</div>
         <button id="btn-mute" class="iconbtn" aria-label="Sound">&#128266;</button>
@@ -78,6 +78,16 @@
       </section>
     </div>
 
+    <div id="pause" class="modal hidden">
+      <div class="panel m-panel pause-panel">
+        <h2>Paused</h2>
+        <button id="pause-resume" class="play-btn"><span class="pb-main">RESUME</span></button>
+        <div class="pause-row">
+          <button id="pause-settings" class="big alt">Settings</button>
+          <button id="pause-leave" class="big alt">Leave match</button>
+        </div>
+      </div>
+    </div>
     <div id="settings" class="modal hidden">
       <div class="panel m-panel">
         <h2>Settings</h2>

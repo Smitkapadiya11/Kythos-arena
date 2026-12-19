@@ -271,3 +271,12 @@ html.coarse .how-grid .t, body.touch .how-grid .t { display: block; } html.coars
 .dmg.air { color: var(--ice); font-size: 30px; }
 @keyframes dmgUp { 0% { opacity: 0; transform: translate(-50%, -20%) scale(1.6); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -160%) scale(.9); } }
 #vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, #ff1a1a 140%); opacity: 0; transition: opacity .3s; }
+
+/* pause */
+#pause { z-index: 60; }
+.pause-panel { display: flex; flex-direction: column; gap: 14px; align-items: stretch; min-width: 300px; text-align: center; }
+.pause-panel .play-btn { width: 100%; }
+.pause-row { display: flex; gap: 10px; }
+.pause-row button { flex: 1; }
+#pause-leave { color: #ff8a8a; }
+#settings { z-index: 70; }
