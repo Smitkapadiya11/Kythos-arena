@@ -16,7 +16,7 @@ const CAPTIONS = {
   4: 'Hide in the ruins',
   5: 'Hold the foundry',
   6: 'Six fighters, six special moves',
-  7: 'Up to 10 friends on one hotspot',
+  7: 'Up to 10 players on one hotspot',
   8: 'Five winter arenas',
 };
 const FONTS = join(dirname(fileURLToPath(import.meta.url)), '../godot/assets/fonts');
