@@ -1,0 +1,9 @@
+# Play Store release files
+
+- `../fastlane/metadata/android/` holds the store listing in fastlane's standard folder layout: English (`en-US`) and Hindi (`hi-IN`) text, icon, feature graphic, screenshots and release notes.
+- `../public/privacy.html` is the privacy policy, served at https://kythos-arena.vercel.app/privacy.html. Update it before any release that handles data differently.
+- `make-release-key.ps1` makes the upload key, once. The key stays outside this repository.
+- `build-release.ps1` builds the signed `.aab` from the "Google Play" export preset. It refuses a version code that was already built.
+- `make-art.mjs` makes the feature graphic and frames 1920x1080 game captures as store screenshots.
+
+The full release guide: https://claude.ai/artifact/ErzrhVJiA2v8UAtpNyoycg
