@@ -1,0 +1,14 @@
+SnowFight/Library/
+SnowFight/Temp/
+SnowFight/Logs/
+SnowFight/obj/
+SnowFight/Build/
+SnowFight/UserSettings/
+SnowFight/*.csproj
+SnowFight/*.sln*
+__pycache__/
+*.bak
+*.v1
+*.apk
+*.aab
+*.keystore

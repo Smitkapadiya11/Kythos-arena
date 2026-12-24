@@ -1,4 +1,18 @@
-# Scrapstorm Arena (v0.1 prototype)
+# Snow Fight: One More Throw
+
+A third-person snowball fight for Android by [KAPADIYA TECH LABS](https://kapadiya.tech). Play alone against the computer, or with up to ten friends on one Wi-Fi network or hotspot.
+
+| Path | What |
+| --- | --- |
+| [`unity/`](unity/README.md) | The game (Unity) |
+| `store/` | Google Play listing, pictures and the signed release build |
+| `public/` | Website pages, with the privacy policy |
+| `godot/` | The earlier Godot version, no longer developed |
+| `src/`, `server/`, `scripts/` | The first browser prototype, described below |
+
+---
+
+## First prototype: Scrapstorm Arena (v0.1, browser)
 
 Original mobile-friendly arena brawler: robots and creature-bots throw charged energy orbs.
 Working name is a placeholder. Design doc: https://claude.ai/artifact/SBs7isfLJtYAUZPfrpztwn

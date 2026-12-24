@@ -1,0 +1,24 @@
+SNOW FIGHT
+Made by KAPADIYA TECH LABS
+Fighters designed by KAPADIYA TECH LABS
+
+FIGHTERS
+Body data from MakeHuman and MPFB (CC0)
+
+MOVEMENT
+Universal Animation Library 1 and 2
+by Quaternius (CC0)
+--
+SURFACES
+Snow, ice, stone, wood and brick pictures
+from Poly Haven (CC0)
+
+SOUND
+Impact Sounds, RPG Audio, UI Audio and
+Voiceover Pack by Kenney (CC0)
+
+LETTERS
+Alfa Slab One, Patua One and Dosis
+(SIL Open Font License)
+
+Made with Unity

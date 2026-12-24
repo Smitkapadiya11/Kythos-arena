@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 345506fa0bfeed1469db1602b0b91e1b, type: 3}
+  m_Name: map_magma
+  m_EditorClassIdentifier: Assembly-CSharp::SnowFight.MapAssets
+  scene: {fileID: 4474915171335732492, guid: d19626a5cc7ddfa49a1495f063562b76, type: 3}
+  lights:
+  - {fileID: 2800000, guid: c9b4223572a763147a4567d7c1abc8d0, type: 3}
+  - {fileID: 2800000, guid: e99c482f1c47d6c4ca3c2069358bbfc2, type: 3}
+  - {fileID: 2800000, guid: 8ea327720e9c4a64ea328a5e65fbe79a, type: 3}
+  - {fileID: 2800000, guid: e257768347a4d64408dc33468024e408, type: 3}
+  rules: {fileID: 4900000, guid: 593771bf1da7adf4dbfd96e966ee123a, type: 3}

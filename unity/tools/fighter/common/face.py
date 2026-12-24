@@ -1,0 +1,18 @@
+"""Life in the face: soft contact shadow under brows, nose, chin, collar and hair, finer skin relief, clearer eyes with a catch light."""
+import numpy as np, cv2; from hands import raster, normal_map, unit, s01, nearest, AW, AH
+def run(name, m, J, ao, tex, nrm, mat, hair, K):
+    P, U, F = m["part"], m["U"] * [AW, AH], m["F"]
+    ey = m["V"][P == "eyes"]; from scipy.spatial import cKDTree; de = cKDTree(ey).query(m["V"])[0]; ao = np.where(P == "head", 1 - (1 - ao) * s01((de - .012) / .030), ao); fem = name in ("pike", "zipp", "nova")
+    for parts, k in ((("head",), .30), (("shirt", "chest", "collar", "lining", "hood"), .55)):
+        f = F[np.isin(P[F], parts).all(1) & ~m["card"]]
+        if not len(f): continue
+        x0, y0 = np.floor(U[f].min((0, 1))).astype(int).clip(0); x1, y1 = np.ceil(U[f].max((0, 1))).astype(int) + 1; ti, bc, _ = raster(U - [x0, y0], f, (y1 - y0, x1 - x0)); a = np.ones(ti.shape, np.float32); g = ti >= 0; a[g] = (bc[g] * ao[f[ti[g]]]).sum(1); a = cv2.GaussianBlur(a, (0, 0), 3.); w = cv2.GaussianBlur(g.astype(np.float32), (0, 0), 2)[..., None]; s = 1 - k * (1 - np.clip(a * 1.25, 0, 1)) ** 1.1; sl = (slice(y0, y0 + ti.shape[0]), slice(x0, x0 + ti.shape[1])); t = tex[sl].astype(np.float32); warm = np.stack([s ** 1.25, s ** 1.1, s], -1) if parts[0] == "head" else np.repeat(s[..., None], 3, 2); tex[sl] = np.clip(t * (1 - w + w * warm), 0, 255).astype(np.uint8)
+    # skin: a little more contrast in the small detail, relief from it and fine pores
+    b = (0, 0, 1536, 900); r = np.random.default_rng(2); t = tex[b[1]:b[3], b[0]:b[2]].astype(np.float32); sk = cv2.GaussianBlur(mat[b[1]:b[3], b[0]:b[2], 2].astype(np.float32) / 255, (0, 0), 2)[..., None]; hp = t - cv2.GaussianBlur(t, (0, 0), 1.6); md = cv2.GaussianBlur(t, (0, 0), 3) - cv2.GaussianBlur(t, (0, 0), 14); t = t + hp * (.18 if fem else .30) + md * .10 * sk; tex[b[1]:b[3], b[0]:b[2]] = np.clip(t, 0, 255).astype(np.uint8); lum = cv2.cvtColor(np.clip(t, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32); G = lambda s_: cv2.GaussianBlur(lum, (0, 0), s_); po = r.normal(0, 1, lum.shape).astype(np.float32); po = cv2.GaussianBlur(po, (0, 0), 1.0) - cv2.GaussianBlur(po, (0, 0), 2.2); po = -np.maximum(po, 0) * 14
+    h = np.clip((G(.8) - G(3)) * (.22 if fem else .30) + (G(2.5) - G(8)) * .10, -9, 9) + po * (.16 if fem else .30) * sk[..., 0]; n1 = normal_map(h); keep = nrm[b[1]:b[3], b[0]:b[2]]; eyes(m, tex, name); q = cv2.GaussianBlur((sk[..., 0] > .15).astype(np.float32), (0, 0), 3)[..., None]; nrm[b[1]:b[3], b[0]:b[2]] = (keep * (1 - q) + n1 * q).round().astype(np.uint8); return m, ao
+def eyes(m, tex, name):
+    i = m["part"] == "eyes"; U = m["U"][i] * [AW, AH]
+    for sd in (U[:, 0] < np.median(U[:, 0]), U[:, 0] >= np.median(U[:, 0])):
+        u = U[sd]; x0, y0 = np.floor(u.min(0)).astype(int); x1, y1 = np.ceil(u.max(0)).astype(int); c = tex[y0:y1, x0:x1].astype(np.float32); c = c + .45 * (c - cv2.GaussianBlur(c, (0, 0), 1.3)); lum = cv2.GaussianBlur(c.mean(-1), (0, 0), 3.5); h, w = lum.shape; Y, X = np.mgrid[:h, :w]; pen = 60 * (((X - w / 2) / w) ** 2 + ((Y - h / 2) / h) ** 2); cy, cx = np.unravel_index((lum + pen).argmin(), lum.shape); R = w * .085
+        d = np.hypot(X - cx, Y - cy); c *= (1 + 0.30 * s01(1 - np.abs(d - R * 1.15) / (R * .8)) * (Y > cy - R * .2))[..., None]     # lighter lower iris
+        hi = s01((cv2.GaussianBlur(c.mean(-1), (0, 0), .7) - 120) / 60) * (d < R * .95); c = c + (np.array([255, 252, 248]) - c) * (.75 * hi)[..., None]; tex[y0:y1, x0:x1] = np.clip(c, 0, 255).astype(np.uint8); print("eye", name, (x0, y0, x1, y1), "iris", cx, cy, "R", round(R, 1))
