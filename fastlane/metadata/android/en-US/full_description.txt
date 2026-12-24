@@ -1,4 +1,4 @@
-Kythos Arena is a third-person snowball battle for two teams. Pick a fighter, find cover, lead your throw and knock out the other side before they reach the score goal.
+Snow Fight is a third-person snowball battle for two teams. Pick a fighter, find cover, lead your throw and knock out the other side before they reach the score goal.
 
 PLAY WITH FRIENDS NEARBY
 • Up to 10 players on the same Wi-Fi or one phone's hotspot
@@ -35,4 +35,4 @@ MADE FOR TOUCH
 • Light aim assist, so good throws still take skill
 • Button size, transparency, left-handed layout and graphics quality in Settings
 
-Kythos Arena has no ads and no purchases.
+Snow Fight has no ads and no purchases.

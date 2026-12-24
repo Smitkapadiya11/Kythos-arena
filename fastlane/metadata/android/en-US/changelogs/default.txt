@@ -1,4 +1,4 @@
-First release of Kythos Arena.
+First release of Snow Fight.
 • 5 vs 5, 3 vs 3 and custom snowball battles
 • Six fighters and five winter arenas
 • Up to 10 friends on one Wi-Fi or hotspot

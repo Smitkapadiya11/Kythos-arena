@@ -29,11 +29,11 @@ $name = [regex]::Match($cfg, '(?m)^version/name="([^"]+)"').Groups[1].Value
 if (-not $code -or -not $name) { throw "The '$Preset' preset needs a version code and name." }
 
 New-Item -ItemType Directory -Force $Out | Out-Null
-$used = Get-ChildItem $Out -Filter "KythosArena-*.aab" | ForEach-Object { if ($_.Name -match '-code(\d+)\.aab$') { [int]$Matches[1] } }
+$used = Get-ChildItem $Out -Filter "SnowFight-*.aab" | ForEach-Object { if ($_.Name -match '-code(\d+)\.aab$') { [int]$Matches[1] } }
 $last = ($used | Measure-Object -Maximum).Maximum
 if ($last -and [int]$code -le $last) { throw "Version code $code was already built. Raise version/code above $last in the '$Preset' preset." }
 
-$file = Join-Path $Out "KythosArena-$name-code$code.aab"
+$file = Join-Path $Out "SnowFight-$name-code$code.aab"
 $secure = Read-Host "Release key password" -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {
