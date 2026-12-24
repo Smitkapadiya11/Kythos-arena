@@ -16,7 +16,7 @@ const CAPTIONS = {
   4: 'Hide in the ruins',
   5: 'Hold the foundry',
   6: 'Six fighters, six special moves',
-  7: 'Up to 10 friends on one hotspot',
+  7: 'Up to 10 players on one hotspot',
   8: 'Five winter arenas',
 };
 const FONTS = join(dirname(fileURLToPath(import.meta.url)), '../godot/assets/fonts');
@@ -31,8 +31,8 @@ const feature = (hero, title) => `<style>${css}
 .h{position:absolute;right:0;top:0;width:446px;height:500px;background:url(${data(hero)}) 0 0/560px;-webkit-mask:linear-gradient(90deg,transparent,#000 26%)}
 .t{position:absolute;left:56px;top:176px;width:480px}
 .t img{width:100%;display:block;filter:drop-shadow(0 4px 14px #000a)}
-.t p{font:34px/1.1 Disp;letter-spacing:.06em;color:#fff;margin-top:22px;text-shadow:0 2px 10px #000c}
-</style><div class=w><div class=b></div><div class=h></div><div class=t><img src="${data(title)}"><p>Snowball battles with friends</p></div></div>`;
+.t p{font:46px/1.1 Disp;letter-spacing:.08em;color:#fff;margin-top:22px;text-shadow:0 2px 10px #000c}
+</style><div class=w><div class=b></div><div class=h></div><div class=t><img src="${data(title)}"><p>One more throw</p></div></div>`;
 
 const shot = (img, caption) => `<style>${css}
 .w{position:relative;width:1920px;height:1080px;overflow:hidden;background:#0b1322}

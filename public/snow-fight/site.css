@@ -1,0 +1,76 @@
+@font-face { font-family: Bebas; src: url(bebas.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Barlow; src: url(barlow-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Barlow; src: url(barlow-600.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+:root { --pine: #0d1f1b; --pine-2: #17332c; --snow: #f3f6f7; --drift: #e2eaed; --ink: #16282a; --soft: #4a5f62; --gold: #ffcc6b; --berry: #c62a22; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--snow); color: var(--ink); font: 400 1.125rem/1.6 Barlow, system-ui, sans-serif; }
+h1, h2, h3, .name { font-family: Bebas, Impact, sans-serif; font-weight: 400; line-height: 1; margin: 0; text-wrap: balance; }
+h2 { font-size: clamp(2.4rem, 6vw, 3.8rem); }
+h3 { font-size: 1.75rem; letter-spacing: .01em; }
+p, ul, ol { margin: .7rem 0; }
+ul, ol { padding-left: 1.3rem; }
+li + li { margin-top: .35rem; }
+a { color: var(--berry); text-underline-offset: .18em; }
+a:focus-visible, summary:focus-visible { outline: 3px solid var(--berry); outline-offset: 4px; border-radius: 4px; }
+code { font-size: .92em; overflow-wrap: anywhere; }
+.wrap { width: min(70rem, 100% - 2.5rem); margin-inline: auto; }
+
+.bar { position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1.5rem; padding: 1rem 0; }
+.bar .name { font-size: 1.7rem; color: inherit; text-decoration: none; }
+.bar nav { display: flex; flex-wrap: wrap; gap: .2rem 1.4rem; }
+.bar nav a { color: inherit; padding: .5rem 0; text-decoration: none; }
+.bar nav a:hover, .bar nav a[aria-current] { text-decoration: underline; text-decoration-color: var(--gold); text-decoration-thickness: 3px; }
+
+/* Game page: the lodge window you can throw snow at */
+.lodge { position: relative; isolation: isolate; overflow: hidden; color: #fff; background: #1b0f08 url(lodge.jpg) 32% 40% / cover; min-height: min(100svh, 56rem); display: flex; flex-direction: column; }
+.lodge::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(10 16 14 / .72), rgb(10 16 14 / .18) 34%, rgb(10 16 14 / .82) 92%); }
+.lodge canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; touch-action: pan-y; }
+.lodge .say { position: relative; z-index: 2; margin-top: auto; padding: 6rem 0 9rem; pointer-events: none; }
+.lodge .say a { pointer-events: auto; }
+.lodge .bar a:focus-visible, .lodge .say a:focus-visible, footer a:focus-visible { outline-color: var(--gold); }
+.lodge h1 { font-size: clamp(5rem, 19vw, 13rem); line-height: .82; text-shadow: 0 4px 30px rgb(0 0 0 / .45); }
+.lodge .tag { font: 400 clamp(1.7rem, 5vw, 3rem)/1 Bebas, sans-serif; color: var(--gold); margin: .9rem 0 1rem; }
+.lodge .lead { max-width: 34rem; font-size: 1.25rem; margin: 0 0 1.5rem; text-shadow: 0 1px 10px rgb(0 0 0 / .8); }
+.soon { display: inline-block; background: var(--berry); color: #fff; font: 400 1.6rem/1 Bebas, sans-serif; padding: .85rem 1.4rem .75rem; border-radius: 12px; }
+.lodge .hint { font-size: 1rem; margin: 1rem 0 0; color: #e7e2da; text-shadow: 0 1px 8px #000; }
+.bank { position: absolute; z-index: 2; left: 0; right: 0; bottom: -1px; width: 100%; height: clamp(40px, 8vw, 110px); pointer-events: none; }
+
+section { padding: clamp(3.5rem, 9vw, 7rem) 0; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 2rem clamp(2rem, 6vw, 5rem); align-items: start; }
+.fighters { list-style: none; padding: 0; margin: 2.5rem 0 0; border-top: 2px solid var(--ink); }
+.fighters li { display: grid; grid-template-columns: minmax(7rem, 13rem) 1fr; gap: 0 1.5rem; align-items: baseline; margin: 0; padding: 1.05rem 0 .9rem; border-bottom: 1px solid #b9c8cc; }
+.fighters .name { font-size: clamp(2.6rem, 7vw, 4.4rem); }
+.fighters b { font-weight: 600; }
+.night { background: var(--pine); color: #e9efec; }
+.night h2 { color: #fff; }
+.book { columns: 3 17rem; column-gap: 2.5rem; margin: 2.5rem 0 0; }
+.book div { break-inside: avoid; padding: 0 0 1.35rem; }
+.book dt { font: 400 1.7rem/1.1 Bebas, sans-serif; color: var(--gold); }
+.book dd { margin: 0; color: #c9d6d1; }
+.maps { margin: 2rem 0 0; }
+.maps dt { font: 400 2rem/1 Bebas, sans-serif; margin-top: 1.3rem; }
+.maps dd { margin: .15rem 0 0; color: var(--soft); }
+
+/* Reading pages */
+.top { background: var(--pine); color: #fff; padding-bottom: 5.5rem; position: relative; }
+.top h1 { font-size: clamp(3rem, 10vw, 6rem); margin-top: clamp(2rem, 6vw, 4rem); }
+.top p { color: #c9d6d1; margin: .8rem 0 0; max-width: 40rem; }
+main.read { width: min(44rem, 100% - 2.5rem); margin: 0 auto; padding: 2rem 0 5rem; }
+main.read h2 { font-size: 2.1rem; margin: 2.8rem 0 .5rem; }
+main.read > h2:first-child { margin-top: 0; }
+.short { background: var(--drift); border-radius: 14px; padding: 1.2rem 1.5rem; margin: 0 0 2rem; }
+.short p { margin: 0; }
+details { border-bottom: 1px solid #b9c8cc; padding: .9rem 0; }
+summary { font-weight: 600; font-size: 1.2rem; cursor: pointer; }
+
+footer { background: var(--pine); color: #c9d6d1; padding: 3rem 0; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 1.5rem 3rem; justify-content: space-between; align-items: end; }
+footer a { color: #fff; }
+footer .maker { font: 400 2rem/1 Bebas, sans-serif; text-decoration: none; }
+footer .maker:hover { color: var(--gold); }
+footer p { margin: .4rem 0 0; }
+footer nav { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; }
+footer nav a { padding: .4rem 0; }
+@media (max-width: 34rem) { .fighters li { grid-template-columns: 1fr; } .bar nav { gap: 0 1.1rem; font-size: 1rem; } .lodge { background-position: 38% 30%; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

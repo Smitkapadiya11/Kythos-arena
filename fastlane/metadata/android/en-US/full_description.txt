@@ -1,38 +1,43 @@
-Kythos Arena is a third-person snowball battle for two teams. Pick a fighter, find cover, lead your throw and knock out the other side before they reach the score goal.
+Turn on one phone's hotspot, pick your fighter and start throwing. Snow Fight is a third-person snowball battle for two teams, where a good throw is something you feel: hold, aim, and let go at the right moment.
 
 PLAY WITH FRIENDS NEARBY
-• Up to 10 players on the same Wi-Fi or one phone's hotspot
+• Up to 10 players on one hotspot or Wi-Fi
 • No internet connection and no account needed
 • One friend hosts, everyone else taps the game in the list to join
+• Computer players can fill the empty places, or leave them empty
 
-PLAY SOLO
-• Practise against bots that take cover, dodge and work as a team
-• Choose the bot difficulty that suits you
+PLAY ON YOUR OWN
+• Every map and mode against computer players
+• Three levels, from easy to hard
 
-THREE WAYS TO PLAY
-• 5 vs 5: full squads, ten fighters
-• 3 vs 3: smaller squads, faster fights
-• Custom: any team sizes, up to 5 on each side
+FROM 1 VS 1 TO 5 VS 5
+• Settle it one against one, or bring two full teams
 
-SIX FIGHTERS, SIX SPECIAL MOVES
-• Bolt: a street runner with a triple shot
-• Tank: slow, tough, and builds walls of snow
-• Zipp: a fragile sprinter who blinks out of danger
-• Moss: a steady brawler who heals himself
-• Pike: a close-range powerhouse with a shockwave
-• Nova: a sharpshooter who overcharges throws
+SIX FIGHTERS, EACH WITH THEIR OWN POWER
+• Bolt: three fast snowballs in a fan
+• Tank: a thick wall of snow that stops every throw
+• Zipp: gone, and seven metres further in a flash
+• Moss: heals up, along with friends close by
+• Pike: a ground slam that throws everyone back
+• Nova: three throws in a row at full power
 
-FIVE WINTER ARENAS
+FIVE ARENAS, EVENING OR NIGHT
 • Rustyard Foundry: hold the loading platform
 • Frostbyte Glacier: the ice makes you slide
 • Neon Rooftops: fight for the high roof
 • Overgrown Ruins: holly hides you until you throw
 • Magma Core: watch the lava and the vents
 
-MADE FOR TOUCH
-• Walk or run by how far you push the stick
-• Jump, slide and dash to dodge
-• Light aim assist, so good throws still take skill
-• Button size, transparency, left-handed layout and graphics quality in Settings
+SIXTEEN THROWS TO LAND
+• Knock someone out from 32 metres, in the air, or in the last ten seconds
+• Your throw book remembers each one
+• Level up to unlock new snowball trails
 
-Kythos Arena has no ads and no purchases.
+MADE FOR TOUCH
+• Jump, slide and dash to dodge
+• Change button size, look speed, aim help, sound and vibration
+
+No ads. No purchases.
+
+Made in India by KAPADIYA TECH LABS
+https://www.kapadiya.tech
