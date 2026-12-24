@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0db96688f88b89242b8e64a844c5cc2c, type: 3}
+  m_Name: GameAssets
+  m_EditorClassIdentifier: Assembly-CSharp::SnowFight.GameAssets
+  fighters:
+  - {fileID: 2957044927360189880, guid: 901aeb57869e20145b56a0813a39da01, type: 3}
+  - {fileID: 6957766877313874575, guid: 2c1cefe752018e44c97ad4ae6fb1c16a, type: 3}
+  - {fileID: 8269509158615834169, guid: eb3c653c864457143aeb7c5023e11424, type: 3}
+  - {fileID: 6438103551376562396, guid: 65b25d07d65a8264784ed0c0aebf65a3, type: 3}
+  - {fileID: 4489324280224762435, guid: ffa9e57dbba1c2c47aa8b880da76d407, type: 3}
+  - {fileID: 1350325511616196071, guid: f0a83598026dbe44aba466b4960f07cb, type: 3}
+  motion: {fileID: 9100000, guid: b21e299be8c6bb042b46e0720ed463a8, type: 2}
+  glowAdd: {fileID: 2100000, guid: 127c2bc3aeec06943bc5b36eeffa7c40, type: 2}
+  glowBlend: {fileID: 2100000, guid: 27fe391d4892a5e4bbd4c799833779d6, type: 2}
+  snow: {fileID: 2100000, guid: 94cd27fde9b324249be13f4813233427, type: 2}
+  wall: {fileID: 2100000, guid: d425a7578358bde44b92576d1ac4dec8, type: 2}
+  toy: {fileID: 2100000, guid: 0d6afacbd5eaa8a418bbe71d5dfbbd36, type: 2}
+  toys: {fileID: 919132149155446097, guid: 7560958e3f3311e49a443b55cbd88e1e, type: 3}
+  noise: {fileID: 2800000, guid: fcd8da4609c6a0f4ba4ec3b67e6cbfa2, type: 3}
+  big: {fileID: 12800000, guid: f44ef1c77726d90409f882df5912f971, type: 3}
+  small: {fileID: 12800000, guid: 4d1eba42297002f4ea5a2df9279b339e, type: 3}
+  store: 0

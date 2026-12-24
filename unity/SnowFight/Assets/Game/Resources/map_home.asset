@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 345506fa0bfeed1469db1602b0b91e1b, type: 3}
+  m_Name: map_home
+  m_EditorClassIdentifier: Assembly-CSharp::SnowFight.MapAssets
+  scene: {fileID: 7544878044579192088, guid: 365b139865238c84b9cc74eb48537f81, type: 3}
+  lights:
+  - {fileID: 2800000, guid: d90dfa446b8eeae488335c936563280a, type: 3}
+  - {fileID: 2800000, guid: d674d0eabef232643be883117b7098c8, type: 3}
+  - {fileID: 2800000, guid: 8da33d1577f7d874ca5e168ede41ee84, type: 3}
+  - {fileID: 2800000, guid: 33e630953a7830847bb63454256d61be, type: 3}
+  rules: {fileID: 4900000, guid: 994cd18e3f2d4904693ddedd5b987a1b, type: 3}

@@ -1,0 +1,1 @@
+import cv2, sys; t = cv2.imread(f"C:/Users/you/Documents/KythosArena/unity/work/{sys.argv[1]}/tex.png"); x0, y0, x1, y1 = map(int, sys.argv[2:6]); cv2.imwrite("C:/Users/you/Documents/KythosArena/unity/work/bolt/pre/v.jpg", cv2.resize(t[y0:y1, x0:x1], None, fx=float(sys.argv[6]), fy=float(sys.argv[6]), interpolation=cv2.INTER_AREA))
