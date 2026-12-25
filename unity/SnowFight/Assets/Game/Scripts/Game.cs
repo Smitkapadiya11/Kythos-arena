@@ -48,7 +48,7 @@ namespace SnowFight
         System.Collections.IEnumerator Poster(string dir)
         {
             Destroy(opening.gameObject); home.enabled = false; Application.runInBackground = true; Directory.CreateDirectory(dir); Time.captureDeltaTime = Studio.Dt; LoadMap(Cast.HomePlace); Mood.Set(mood != 0, assets, mapAssets); KeyLight(-.55f, .45f, -1, 1.35f); Shader.SetGlobalColor("_FxTint", new Color(1.15f, 1.12f, 1.12f)); sim = new Sim(map, 999, 999, 1); UnityEngine.Random.InitState(7);
-            (int who, float x, float z, float yaw, int act)[] cast = { (0, -1.42f, -2.05f, 92, 0), (4, 1.42f, -2.1f, 218, 1), (2, .05f, -1.75f, 184, 2), (5, -.72f, -.35f, 158, 3), (1, .82f, .1f, 200, 4), (3, 2.0f, 1.25f, 215, 5) };
+            (int who, float x, float z, float yaw, int act)[] cast = { (0, -1.42f, -2.05f, 92, 0), (4, 1.42f, -2.1f, 218, 1), (2, .05f, -1.75f, 184, 2), (5, -.72f, -.35f, 158, 3), (1, .82f, .1f, 200, 4), (3, 2.0f, 1.25f, 215, 5) }; bool icon = Array.IndexOf(Environment.GetCommandLineArgs(), "-icon") >= 0; if (icon) { cast = new[] { (2, 0f, -2.4f, 172f, 6) }; FighterView.Raise = .47f; }   // one fighter close up, for the app icon
             foreach (var c in cast) { var b = sim.Add("", c.who, c.act % 2, false); me ??= b; b.pos = new Vector3(c.x, 0, c.z); b.yaw = c.yaw; b.grounded = true; b.ammo = 5; b.vel = c.act is 2 ? Sim.Dir(c.yaw) * 7 : c.act == 3 ? Sim.Dir(c.yaw) * 6 : default; View(b); }
             var balls = new List<Transform>(); (Vector3 at, float s)[] fly = { (new(-.62f, 1.5f, -1.75f), .13f), (new(.42f, 1.28f, -1.6f), .12f), (new(-.35f, 1.55f, 1.4f), .14f), (new(.3f, 1.9f, 2.2f), .15f), (new(-3.0f, 1.9f, 1.1f), .14f), (new(3.1f, 1.7f, -.4f), .15f), (new(-.1f, 2.5f, 4.5f), .15f), (new(2.9f, 2.4f, 4.0f), .15f) }; foreach (var q in fly) { var t = MakeBall(); t.gameObject.SetActive(true); t.localScale = Vector3.one * q.s; t.position = q.at; balls.Add(t); }
             const int N = 78; cam.fieldOfView = 47; for (int f = 0; f < N + 24; f++)
@@ -61,8 +61,8 @@ namespace SnowFight
                     if (c.act == 2) b.slideTime = 1; if (c.act == 5) { if (f == N - 16) { b.down = 1.4f; v.KnockDown(new Vector3(-.5f, 3.4f, -.2f)); fx.Blast(p + Vector3.up, new Vector3(-.4f, .3f, -.2f), 1.1f); } }
                     if (c.act is 2 or 3 && f % 3 == 0) { fx.Cloud(p, 2, .4f, .5f); fx.Burst(p + Vector3.up * .05f, Vector3.up * .5f, .22f); } v.Animate(p, Studio.Dt);
                 }
-                if (f == N - 4) { fx.Burst(new Vector3(.95f, 1.5f, 3f), Vector3.right, 1.1f); fx.Burst(new Vector3(-3.4f, .7f, .2f), new Vector3(-1, .3f, 0), 1.4f); }
-                float k = f * .02f; cam.transform.position = new Vector3(.02f, .82f, -4.75f); cam.transform.rotation = Quaternion.Euler(-9.5f, 0, -3); fx.Follow(cam.transform.position + cam.transform.forward * 3); foreach (var b in balls) b.Rotate(300 * Studio.Dt, 90 * Studio.Dt, 0);
+                if (f == N - 4 && !icon) { fx.Burst(new Vector3(.95f, 1.5f, 3f), Vector3.right, 1.1f); fx.Burst(new Vector3(-3.4f, .7f, .2f), new Vector3(-1, .3f, 0), 1.4f); }
+                float k = f * .02f; cam.transform.position = new Vector3(.02f, .82f, -4.75f); cam.transform.rotation = Quaternion.Euler(-9.5f, 0, -3); if (icon) { foreach (var b in balls) b.gameObject.SetActive(false); cam.fieldOfView = 21; cam.transform.position = new Vector3(-.06f, 1.31f, -4.15f); cam.transform.rotation = Quaternion.Euler(0, 1, -4); } fx.Follow(cam.transform.position + cam.transform.forward * 3); foreach (var b in balls) b.Rotate(300 * Studio.Dt, 90 * Studio.Dt, 0);
                 if (f >= N - 7 && f <= N + 8 && f % 2 == 0) ScreenCapture.CaptureScreenshot(Path.Combine(dir, $"p{f - N + 8:00}.png"), 2); yield return null;
             }
             for (int i = 0; i < 5; i++) yield return null; Application.Quit();

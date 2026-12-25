@@ -55,7 +55,7 @@ namespace SnowFight.EditorTools
 
     public static class Setup
     {
-        const string G = "Assets/Game/", Version = "1.0.0"; const int Code = 10;
+        const string G = "Assets/Game/", Version = "1.0.1"; const int Code = 11;
         static T Load<T>(string p) where T : Object { var a = AssetDatabase.LoadAssetAtPath<T>(G + p); if (!a) throw new FileNotFoundException(G + p); return a; }
         static Texture2D Tex(string n) => Load<Texture2D>("Textures/" + n + (File.Exists(G + "Textures/" + n + ".jpg") ? ".jpg" : ".png"));
         static T Save<T>(T o, string p) where T : Object { AssetDatabase.DeleteAsset(G + p); AssetDatabase.CreateAsset(o, G + p); return o; }
