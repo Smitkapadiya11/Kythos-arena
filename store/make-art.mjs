@@ -12,13 +12,13 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 // Capture number: [place in the store, caption]
 const CAPTIONS = {
   8: [1, 'Hold, aim, let go'],
-  1: [2, 'Six fighters, two powers each'],
-  7: [3, 'Up to 10 players on one hotspot'],
-  3: [4, 'Throw from behind cover'],
-  4: [5, 'Fight across the rooftops'],
+  11: [2, 'Call down a snowfall'],
+  1: [3, 'Six fighters, two powers each'],
+  7: [4, 'Up to 10 players on one hotspot'],
+  10: [5, 'Mind the lava'],
   6: [6, 'Crouch, pack snow, strike back'],
-  2: [7, 'Five snowy arenas'],
-  5: [8, 'Play in the evening or at night'],
+  4: [7, 'Fight across the rooftops'],
+  5: [8, 'Five arenas, evening or night'],
 };
 const GAME = join(dirname(fileURLToPath(import.meta.url)), '../unity/SnowFight/Assets/Game');
 const UI = join(GAME, 'UI/Resources/ui');
