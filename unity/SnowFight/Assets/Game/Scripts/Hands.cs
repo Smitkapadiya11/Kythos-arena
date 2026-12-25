@@ -44,7 +44,7 @@ namespace SnowFight
             for (int i = 0; i < 15; i++) s.joint[i].localRotation = Quaternion.Slerp(s.joint[i].localRotation, Quaternion.SlerpUnclamped(s.loose[i], Quaternion.Slerp(s.small[i], s.big[i], full), closed), weight);
         }
         /// Puts the middle of the held ball at a place, with the palm and fingers facing where asked. The forearm shares the twist, so the wrist never breaks.
-        public static void Reach(Side s, Vector3 ball, Vector3 fingers, Vector3 palm, float full, float w)
+        public static void Reach(Side s, Vector3 ball, Vector3 fingers, Vector3 palm, float full, float w, Vector3 elbow = default)
         {
             if (w <= 0) return; var rot = Quaternion.LookRotation(fingers, palm) * Quaternion.Inverse(Quaternion.LookRotation(s.fingers, s.palm)); rot = Quaternion.Slerp(s.hand.rotation, rot, w);
             var to = ball - rot * Vector3.Scale(Vector3.Lerp(s.cSmall, s.cBig, full), s.hand.lossyScale); to = Vector3.Lerp(s.hand.position, to, w);
@@ -52,6 +52,7 @@ namespace SnowFight
             var axis = Vector3.Cross(b - a, c - b); if (axis.sqrMagnitude < 1e-7f) axis = s.upper.right; axis.Normalize();
             float now = Vector3.Angle(a - b, c - b), want = Mathf.Acos(Mathf.Clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1)) * Mathf.Rad2Deg; s.lower.rotation = Quaternion.AngleAxis(now - want, axis) * s.lower.rotation;
             s.upper.rotation = Quaternion.FromToRotation(s.hand.position - a, to - a) * s.upper.rotation;
+            if (elbow != default) { var line = (to - a).normalized; float off = Vector3.SignedAngle(Vector3.ProjectOnPlane(s.lower.position - a, line), Vector3.ProjectOnPlane(elbow, line), line); s.upper.rotation = Quaternion.AngleAxis(off * w, line) * s.upper.rotation; }   // which way the elbow points
             var along = (s.hand.position - s.lower.position).normalized; var turn = rot * Quaternion.Inverse(s.hand.rotation); if (turn.w < 0) turn = new Quaternion(-turn.x, -turn.y, -turn.z, -turn.w);
             float twist = 2 * Mathf.Atan2(Vector3.Dot(new Vector3(turn.x, turn.y, turn.z), along), turn.w) * Mathf.Rad2Deg; twist = Mathf.DeltaAngle(0, twist); s.lower.rotation = Quaternion.AngleAxis(twist * .7f, along) * s.lower.rotation; s.hand.rotation = rot;
         }

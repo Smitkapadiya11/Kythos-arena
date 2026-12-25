@@ -47,10 +47,12 @@ namespace SnowFight
         /// Each power has its own move, so you can read it from across the arena.
         public void Cast(int kind) { castK = kind; idle = 0; if (kind == 0) return; castT = 0; if (kind is 1 or 4 or 9) dipV -= 2.6f; if (kind is 6 or 8) flash = 1; if (kind == 2) { dipV -= 1.2f; flash = 1; } }
         /// The body goes limp and flies: feet leave the ground, the chest turns over the hips.
+        int smooth;
         void Rag(Vector3 launch, float spin)
         {
             Limp = true; an.enabled = false; skin.updateWhenOffscreen = true; ball.gameObject.SetActive(false); var flat = new Vector3(launch.x, 0, launch.z); var axis = flat.sqrMagnitude > .01f ? Vector3.Cross(Vector3.up, flat.normalized) : transform.right; var turn = axis * spin + Random.insideUnitSphere * .9f; var mid = transform.position + Vector3.up * .95f;
-            foreach (var r in rag) { r.isKinematic = false; r.GetComponent<Collider>().enabled = true; r.linearVelocity = launch + Vector3.Cross(turn, r.position - mid); r.angularVelocity = turn; }
+            foreach (var r in rag) { r.interpolation = RigidbodyInterpolation.None; r.position = r.transform.position; r.rotation = r.transform.rotation; } Physics.SyncTransforms(); smooth = 3;
+            foreach (var r in rag) { r.isKinematic = false; r.GetComponent<Collider>().enabled = true; r.linearVelocity = launch + Vector3.Cross(turn, r.position - mid); r.angularVelocity = turn + (r.transform == hips ? default : Random.insideUnitSphere * 5); }
         }
         public void KnockOut(Vector3 dir)
         {
@@ -58,9 +60,9 @@ namespace SnowFight
         }
         /// Knocked over but not out: limp through the air, then back on your feet.
         public void KnockDown(Vector3 launch) { if (Limp) return; downed = true; downT = 0; throwing = false; throwW = 0; lastVel = launch; Rag(launch + Vector3.up * .6f, 3.4f); }
-        void Rise()
+        void Rise(Vector3 pos)
         {
-            for (int i = 0; i < bones.Length; i++) was[i] = bones[i].localRotation; hipWas = hips.position; var f = hips.position - head.position; legYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg; Limp = downed = false; Stiff(); riseB = 1; aimW = 0; speed = 0; lean = default; transform.rotation = Quaternion.Euler(0, legYaw, 0); an.enabled = true; an.Play("Rise", 0, 0); skin.updateWhenOffscreen = false;
+            for (int i = 0; i < bones.Length; i++) was[i] = bones[i].localRotation; hipWas = hips.position; var f = hips.position - head.position; legYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg; Limp = downed = false; Stiff(); transform.position = pos; riseB = 1; aimW = 0; speed = 0; lean = default; transform.rotation = Quaternion.Euler(0, legYaw, 0); an.enabled = true; an.Play("Rise", 0, 0); skin.updateWhenOffscreen = false;
         }
         void Stiff() { foreach (var r in rag) { if (!r.isKinematic) { r.linearVelocity = default; r.angularVelocity = default; } r.isKinematic = true; r.GetComponent<Collider>().enabled = false; } }
         public void Respawn()
@@ -75,15 +77,15 @@ namespace SnowFight
         public void Animate(Vector3 pos, float dt)
         {
             castT += dt; flash = Mathf.MoveTowards(flash, 0, dt * 7); caked = Mathf.MoveTowards(caked, 0, dt * .12f);
-            mpb.SetFloat(IdFlash, flash * flash * (mine ? .22f : .8f)); if ((lodT -= dt) < 0 && cam) { lodT = .2f; float far = (cam.position - transform.position).magnitude; int lod = Mathf.Min(far < 5.5f ? 0 : far < 11 ? 1 : far < 20 ? 2 : 3, skin.sharedMesh.lodCount - 1); if (skin.forceMeshLod != lod) skin.forceMeshLod = (short)lod; } mpb.SetFloat(IdCaked, caked);
+            mpb.SetFloat(IdFlash, flash * flash * (mine ? .5f : .9f)); if ((lodT -= dt) < 0 && cam) { lodT = .2f; float far = (cam.position - transform.position).magnitude; int lod = Mathf.Min(far < 5.5f ? 0 : far < 11 ? 1 : far < 20 ? 2 : 3, skin.sharedMesh.lodCount - 1); if (skin.forceMeshLod != lod) skin.forceMeshLod = (short)lod; } mpb.SetFloat(IdCaked, caked);
             sunlit = Mathf.MoveTowards(sunlit, Physics.Raycast(BodyAt + Vector3.up * .2f, Mood.Dir, 60, 1) ? 0 : 1, dt * 5); mpb.SetFloat(IdSun, sunlit);
             if (lamps != null) { var dir = Vector3.zero; float sum = 0; for (int i = 0; i + 6 < lamps.Length; i += 7) { var d = new Vector3(lamps[i], lamps[i + 1], lamps[i + 2]) - BodyAt; float q = lamps[i + 6] * 2.4f / (1.2f + d.sqrMagnitude); sum += q; dir += d.normalized * q; } dir = dir.normalized; mpb.SetVector(IdLamp, new Vector4(dir.x, dir.y, dir.z, Mathf.Min(1.6f, sum) * (Mood.Night ? 1 : .35f))); }
             for (int i = 0; i < 4; i++) { var s = splats[i]; if (!s.bone) continue; s.size = Mathf.MoveTowards(s.size, 0, dt * (s.bone == head ? .03f : .02f)); var w = s.bone.TransformPoint(s.at); mpb.SetVector(IdSplat[i], new Vector4(w.x, w.y, w.z, s.size)); }
             skin.SetPropertyBlock(mpb); foreach (var x in extra) x.SetPropertyBlock(mpb);
             if (Limp)
             {
-                if (!downed) return; downT += dt; var off = body.pos - hips.position; off.y = 0; off = Vector3.ClampMagnitude(off, 1.5f) * Mathf.Min(1, downT * 2) * (22 * dt); foreach (var r in rag) r.linearVelocity += off; transform.position = pos;      // the limp body is steered to where the rules say it is
-                if (downT > .3f && body.down < Sim.RiseTime) Rise(); else return;
+                if (smooth > 0 && --smooth == 0) foreach (var r in rag) r.interpolation = RigidbodyInterpolation.Interpolate; foreach (var r in rag) r.linearVelocity += Vector3.down * ((Sim.BodyG - 9.81f) * dt); if (!downed) return; downT += dt; var off = body.pos - hips.position; off.y = 0; off = Vector3.ClampMagnitude(off, 1.5f) * Mathf.Min(1, downT * 2) * (22 * dt); foreach (var r in rag) r.linearVelocity += off;      // the limp body is steered to where the rules say it is. Its root stays put: moving it would drag every limb along a second time
+                if (downT > .3f && body.down < Sim.RiseTime) Rise(pos); else return;
             }
             stagger = Vector3.Lerp(stagger, default, 1 - Mathf.Exp(-6 * dt)); transform.position = pos + (mine ? .5f : 1) * (transform.rotation * stagger); stop -= dt; an.speed = stop > 0 ? .05f : 1;                     // a tiny freeze sells the hit
             var v = new Vector3(body.vel.x, 0, body.vel.z); float sp = v.magnitude;
@@ -149,7 +151,7 @@ namespace SnowFight
             // chest and head follow the aim, hits bend the spine like a spring
             float twist = Mathf.Clamp(Mathf.DeltaAngle(legYaw, aimYaw), -80, 80), pitch = 0; var to = aimAt - (transform.position + Vector3.up * 1.5f);
             if (to.sqrMagnitude > 1) pitch = Mathf.Clamp(-Mathf.Asin(to.normalized.y) * Mathf.Rad2Deg, -35, 35);
-            var turn = Quaternion.Euler(pitch * .3f + shove.z * 32 + Mathf.Sin(breath) * 1.1f, twist * .5f, -shove.x * 28); turn = Quaternion.Slerp(Quaternion.identity, turn, aimW);
+            var turn = Quaternion.Euler(pitch * .3f - Mathf.Max(0, drive) * 16 + shove.z * 32 + Mathf.Sin(breath) * 1.1f, twist * .5f, -shove.x * 28); turn = Quaternion.Slerp(Quaternion.identity, turn, aimW);
             foreach (var bone in Spine) { var t = an.GetBoneTransform(bone); if (t) an.SetBoneLocalRotation(bone, Quaternion.Inverse(t.parent.rotation) * transform.rotation * turn * Quaternion.Inverse(transform.rotation) * t.parent.rotation * t.localRotation); }
             an.SetLookAtWeight(.8f * aimW, 0, .85f, 0, .55f); an.SetLookAtPosition(aimAt);
             ikW = Mathf.MoveTowards(ikW, body.grounded && !body.Low && body.down <= 0 ? 1 : 0, Time.deltaTime * 6);
@@ -166,6 +168,7 @@ namespace SnowFight
                 float w = Mathf.SmoothStep(0, 1, handW), rub = Mathf.Sin(Time.time * 17) * 24; var p = transform.position + face * new Vector3(.03f, leg * 1.36f + Mathf.Sin(Time.time * 17) * .006f, .33f); var roll = Quaternion.AngleAxis(rub, face * Vector3.forward);
                 Hands.Reach(R, p, face * new Vector3(-.55f, .25f, 1), roll * face * new Vector3(-.75f, .66f, 0), full, w); Hands.Reach(L, p, face * new Vector3(.55f, .25f, 1), roll * face * new Vector3(.75f, -.66f, 0), full, w); Hands.Close(L, w, .9f, full);
             }
+            else if (throwW > 0) ThrowArms(R, L);
             else if (pose) Hands.Reach(R, transform.position + face * new Vector3(.23f, leg * 1.3f + Mathf.Sin(breath) * .006f, .3f), face * new Vector3(-.45f, .5f, 1), face * new Vector3(-.35f, .9f, -.25f), full, 1);
             // waiting with a snowball: held ready in front of the hip, never hanging down like a mannequin
             else if (ready > 0) Hands.Reach(R, transform.position + face * new Vector3(.25f, leg * 1.13f + Raise + Mathf.Sin(breath) * .007f, .27f + sway01 * .02f), face * new Vector3(-.4f, .35f, 1), face * new Vector3(-.55f, .8f, -.1f), full, Mathf.SmoothStep(0, 1, ready));
@@ -177,6 +180,29 @@ namespace SnowFight
                 a.y *= leg / .9f; var palm = ck is 1 or 4 ? Vector3.down : ck == 7 ? Vector3.forward : ck == 2 ? Vector3.back : Vector3.up; Hands.Reach(R, transform.position + face * a, face * new Vector3(-.1f, ck is 1 or 4 ? 0 : .8f, 1), face * palm, full, w); if (ck != 5) Hands.Reach(L, transform.position + face * new Vector3(-a.x, a.y, a.z), face * new Vector3(.1f, ck is 1 or 4 ? 0 : .8f, 1), face * palm, full, w);
             }
             Hands.Close(R, gripW, gripC, full);
+        }
+
+        /// The overhand throw: ball cocked behind the head while you hold, other arm at the target; then over the top, and down across the body.
+        void ThrowArms(Hands.Side R, Hands.Side L)
+        {
+            var aim = Quaternion.Euler(0, aimYaw, 0); float w = Mathf.SmoothStep(0, 1, throwW), size = leg / .9f; Vector3 at, fingers, palm, elbow, other = new(.10f, .03f, .47f); float ow = w * .85f;
+            Vector3 low = new(.27f, -.02f, .02f), back = new(.21f, .27f, -.20f), top = new(.15f, .44f, .08f), let = new(.0f, .24f, .52f), end = new(-.30f, -.30f, .30f);
+            if (throwT <= LetGo && !throwing)
+            {
+                float c = body.charging ? Mathf.SmoothStep(0, 1, body.charge * 1.25f) : 1; at = Vector3.Lerp(low, back, c); if (body.charge >= 1) at += new Vector3(Mathf.Sin(Time.time * 31), Mathf.Cos(Time.time * 27), 0) * .004f;
+                fingers = Vector3.Lerp(new Vector3(.2f, .3f, 1), new Vector3(.25f, .3f, -.95f), c); palm = Vector3.Lerp(Vector3.up, new Vector3(.2f, .95f, .3f), c); elbow = Vector3.Lerp(new Vector3(.4f, -1, -.4f), new Vector3(1, -.35f, -.15f), c); ow *= c;
+            }
+            else if (throwT <= LetGo)
+            {
+                float u = Mathf.InverseLerp(WindUp * .82f, LetGo, throwT); at = Vector3.Lerp(Vector3.Lerp(back, top, u), Vector3.Lerp(top, let, u), u); fingers = Vector3.Lerp(new Vector3(.25f, .3f, -.95f), new Vector3(0, .8f, .6f), u); palm = Vector3.Lerp(new Vector3(.2f, .95f, .3f), new Vector3(0, -.6f, .8f), u);
+                elbow = new Vector3(1, -.2f, 0); other = Vector3.Lerp(other, new Vector3(-.06f, -.2f, .16f), u);
+            }
+            else
+            {
+                float u = Mathf.InverseLerp(LetGo, LetGo + .27f, throwT), e = 1 - (1 - u) * (1 - u); at = Vector3.Lerp(let, end, e) + Vector3.forward * (.12f * Mathf.Sin(e * Mathf.PI)); fingers = Vector3.Lerp(new Vector3(0, .8f, .6f), new Vector3(-.35f, -.75f, .5f), e); palm = Vector3.Lerp(new Vector3(0, -.6f, .8f), new Vector3(-.4f, -.5f, -.7f), e);
+                elbow = new Vector3(1, -.1f, .1f); float gone = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(LetGo + .16f, LetGo + .4f, throwT)); w *= gone; other = new Vector3(-.06f, -.2f, .16f); ow *= gone;
+            }
+            Hands.Reach(R, R.upper.position + aim * (at * size), aim * fingers, aim * palm, full, w, aim * elbow); Hands.Reach(L, L.upper.position + aim * (other * size), aim * new Vector3(.1f, .25f, 1), aim * new Vector3(.2f, -1, .2f), full, ow, aim * new Vector3(-1, -.7f, 0));
         }
 
         void Foot(AvatarIKGoal g, ref Vector3 n)
@@ -216,14 +242,14 @@ namespace SnowFight
             {
                 var t = an.GetBoneTransform(b); if (!t) return; var e = an.GetBoneTransform(end); var g = t.gameObject; g.layer = 2;
                 var tip = e && e != t ? t.InverseTransformPoint(e.position) : t.InverseTransformPoint(t.position + Vector3.up * .2f); float s = t.lossyScale.x;
-                var rb = g.AddComponent<Rigidbody>(); rb.mass = mass; rb.isKinematic = true; rb.angularDamping = 3.5f; rb.linearDamping = .15f; rb.maxAngularVelocity = 9; rb.solverIterations = 12; rb.interpolation = RigidbodyInterpolation.Interpolate;
+                var rb = g.AddComponent<Rigidbody>(); rb.mass = mass; rb.isKinematic = true; rb.angularDamping = .9f; rb.linearDamping = .05f; rb.maxAngularVelocity = 14; rb.maxDepenetrationVelocity = 1.5f; rb.maxLinearVelocity = 12; rb.solverIterations = 12; rb.interpolation = RigidbodyInterpolation.Interpolate;
                 var c = g.AddComponent<CapsuleCollider>(); c.center = tip * .5f; c.radius = r / s; c.height = tip.magnitude + r / s; c.enabled = false;
                 var ab = new Vector3(Mathf.Abs(tip.x), Mathf.Abs(tip.y), Mathf.Abs(tip.z)); c.direction = ab.x > ab.y && ab.x > ab.z ? 0 : ab.y > ab.z ? 1 : 2;
                 if (swing > 0)
                 {
                     var j = g.AddComponent<CharacterJoint>(); j.connectedBody = an.GetBoneTransform(parent).GetComponent<Rigidbody>(); j.axis = tip.normalized; j.enableProjection = true;
                     j.swingAxis = Vector3.Cross(tip, Mathf.Abs(tip.normalized.x) < .8f ? Vector3.right : Vector3.forward).normalized;
-                    j.swing1Limit = new SoftJointLimit { limit = swing }; j.swing2Limit = new SoftJointLimit { limit = swing * .6f }; j.lowTwistLimit = new SoftJointLimit { limit = -20 }; j.highTwistLimit = new SoftJointLimit { limit = 20 };
+                    j.swing1Limit = new SoftJointLimit { limit = swing }; j.swing2Limit = new SoftJointLimit { limit = swing * .6f }; j.lowTwistLimit = new SoftJointLimit { limit = -20 }; j.highTwistLimit = new SoftJointLimit { limit = 20 }; j.swingLimitSpring = j.twistLimitSpring = new SoftJointLimitSpring { spring = 60, damper = 6 };   // eased back into its limits, never kicked
                 }
                 rag.Add(rb);
             }
