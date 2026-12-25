@@ -17,7 +17,7 @@ namespace SnowFight
         Animator an; SkinnedMeshRenderer skin; MeshRenderer[] extra; MaterialPropertyBlock mpb; Transform hips, head; readonly List<Rigidbody> rag = new(); Transform ball;
         float sunlit = 1; float legYaw, aimYaw, throwT, throwW, handW, flash, caked, fade, speed, ikW, lastL, lastR, stop, leg = .85f; bool throwing, backwards;
         Vector3 shove, shoveV, lean, lastVel; Vector3 footL, footR, stagger; class Splat { public Transform bone; public Vector3 at; public float size; } readonly Splat[] splats = { new(), new(), new(), new() }; int splatN; static readonly HumanBodyBones[] SplatOn = { HumanBodyBones.Head, HumanBodyBones.Chest, HumanBodyBones.Spine, HumanBodyBones.Hips, HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg };
-        int blinkAt = -1; float blink, dip, dipV, sway, swayT, lastFall, drive; bool wasUp; Vector3 lag; float idle, breath, stride = 1, aimW = 1, riseB, downT, whole, scoop, scoopT, turnW; bool downed; Transform[] bones; Quaternion[] was; Vector3 hipWas; public bool pose, dance; float gripW, gripC, full, ready; float sway01 => Mathf.PerlinNoise(sway, swayT * .5f) * 2 - 1; Hands hands;
+        int blinkAt = -1; float blink, dip, dipV, sway, swayT, lastFall, drive; bool wasUp; public static float Raise; Vector3 lag; float idle, breath, stride = 1, aimW = 1, riseB, downT, whole, scoop, scoopT, turnW; bool downed; Transform[] bones; Quaternion[] was; Vector3 hipWas; public bool pose, dance; float gripW, gripC, full, ready; float sway01 => Mathf.PerlinNoise(sway, swayT * .5f) * 2 - 1; Hands hands;
 
         public void Init(Body b, GameAssets a, Color team, Mesh ballMesh)
         {
@@ -168,7 +168,7 @@ namespace SnowFight
             }
             else if (pose) Hands.Reach(R, transform.position + face * new Vector3(.23f, leg * 1.3f + Mathf.Sin(breath) * .006f, .3f), face * new Vector3(-.45f, .5f, 1), face * new Vector3(-.35f, .9f, -.25f), full, 1);
             // waiting with a snowball: held ready in front of the hip, never hanging down like a mannequin
-            else if (ready > 0) Hands.Reach(R, transform.position + face * new Vector3(.25f, leg * 1.13f + Mathf.Sin(breath) * .007f, .27f + sway01 * .02f), face * new Vector3(-.4f, .35f, 1), face * new Vector3(-.55f, .8f, -.1f), full, Mathf.SmoothStep(0, 1, ready));
+            else if (ready > 0) Hands.Reach(R, transform.position + face * new Vector3(.25f, leg * 1.13f + Raise + Mathf.Sin(breath) * .007f, .27f + sway01 * .02f), face * new Vector3(-.4f, .35f, 1), face * new Vector3(-.55f, .8f, -.1f), full, Mathf.SmoothStep(0, 1, ready));
             if (scoop > 0) { float s = Mathf.Sin(scoopT * Mathf.PI) * .5f + .5f; var p = transform.position + face * new Vector3(.2f - .06f * s, .1f + .34f * s, .46f - .1f * s); Hands.Reach(R, p, face * new Vector3(-.2f, -.5f + .5f * s, 1), face * new Vector3(-.5f, -.5f + s, .2f), full, Mathf.SmoothStep(0, 1, scoop)); }
             if (castT < CastLen && castK != 0)
             {
