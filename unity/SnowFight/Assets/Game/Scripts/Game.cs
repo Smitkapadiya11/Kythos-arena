@@ -31,7 +31,8 @@ namespace SnowFight
             int ti = Array.IndexOf(args, "-time"); if (ti >= 0) matchTime = int.Parse(args[ti + 1]);
             int st = Array.IndexOf(args, "-studio"); if (st >= 0) { studio = new Studio(args[st + 1], args[st + 2]); Application.runInBackground = true; }
             hz = Mathf.Clamp(Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value), 60, 120); QualitySettings.vSyncCount = 0; Application.targetFrameRate = Application.isMobilePlatform ? hz : autopilot ? -1 : hz; Screen.sleepTimeout = SleepTimeout.NeverSleep;
-            Physics.simulationMode = SimulationMode.FixedUpdate; urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            Physics.simulationMode = SimulationMode.FixedUpdate; Physics.IgnoreLayerCollision(2, 2, true);   // limbs that start a fall overlapping used to blast each other metres into the air
+            urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (Application.isMobilePlatform && urp) urp.renderScale = Mathf.Clamp(1000f / Screen.height, .6f, 1);        // about 1000 lines is sharp on a phone and cheap enough
             var rq = Resources.LoadAsync<GameAssets>("GameAssets"); while (!rq.isDone) { opening.At(rq.progress * .55f); yield return null; } assets = (GameAssets)rq.asset; opening.At(.6f); yield return null; Shader.SetGlobalTexture("_LookNoise", assets.noise);
             var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere); sphere = Hands.Snowball(tmp.GetComponent<MeshFilter>().sharedMesh); Destroy(tmp);
@@ -73,9 +74,9 @@ namespace SnowFight
         void Peek(Vector3 from, Vector3 to, float dt)
         {
             Vector2 a = new(from.x, from.z), ab = new Vector2(to.x, to.z) - a, at = default; bool found = false; float len = Mathf.Max(.01f, ab.sqrMagnitude);
-            for (int i = 0; i + 6 < lampAt.Length; i += 7) { var p = new Vector2(lampAt[i], lampAt[i + 2]); float k = Mathf.Clamp(Vector2.Dot(p - a, ab) / len, -.1f, .9f); if ((a + ab * k - p).sqrMagnitude < .3f) { at = p; found = true; break; } }
+            for (int i = 0; i + 6 < lampAt.Length; i += 7) { var p = new Vector2(lampAt[i], lampAt[i + 2]); float k = Mathf.Clamp(Vector2.Dot(p - a, ab) / len, -.1f, .9f); if ((a + ab * k - p).sqrMagnitude < .7f) { at = p; found = true; break; } }
             bool same = found && (at - new Vector2(thin.x, thin.y)).sqrMagnitude < .01f; if (found && !same && thin.z <= 0) { thin.x = at.x; thin.y = at.y; same = true; }
-            thin.z = Mathf.MoveTowards(thin.z, same ? 1 : 0, dt * 7); Shader.SetGlobalVector("_Thin", thin);
+            thin.z = Mathf.MoveTowards(thin.z, same ? 1 : 0, dt * 14); Shader.SetGlobalVector("_Thin", thin);
         }
 
         static void KeyLight(float x, float y, float z, float power) { Shader.SetGlobalFloat("_Clear", power > 0 ? .7f : 0); var d = new Vector3(x, y, z).normalized; Shader.SetGlobalVector("_Key", new Vector4(d.x, d.y, d.z, power)); }
@@ -107,7 +108,7 @@ namespace SnowFight
         void LoadMap(int k)
         {
             if (k == mapAt) return; mapAt = k; if (world) Destroy(world); mapAssets = Resources.Load<MapAssets>("map_" + Cast.Place(k)); map = JsonUtility.FromJson<MapData>(mapAssets.rules.text); world = new GameObject("world"); Instantiate(mapAssets.scene, world.transform); var floor = world.AddComponent<BoxCollider>(); floor.center = Vector3.down * .5f; floor.size = new Vector3(100, 1, 100);
-            foreach (var w in map.walls) { var c = world.AddComponent<BoxCollider>(); c.center = new Vector3(w.x, w.h * .5f, w.z); c.size = new Vector3(w.w, w.h, w.d); }
+            foreach (var w in map.walls) { var c = world.AddComponent<BoxCollider>(); c.center = new Vector3(w.x, w.h * .5f, w.z); c.size = new Vector3(w.w, w.h, w.d); if (Cast.Place(k) == "frostbyte" && w.w == w.d && w.w is > 3.9f and < 4.6f) { var dome = world.AddComponent<SphereCollider>(); dome.center = new Vector3(w.x, -.1f, w.z); dome.radius = w.h + .4f; } }   // igloos are rounder than their walls: keeps the camera outside
             Lamps(); fx.Place(Cast.Place(k)); fx.Clean(); Resources.UnloadUnusedAssets();
         }
         /// A match is fully described by this, on one phone or on ten.
@@ -214,6 +215,7 @@ namespace SnowFight
             float sd = Mathf.Abs(shoulder) * CamSide, sg = shoulder < 0 ? -1 : 1, s = Physics.SphereCast(camPos, .18f, side * sg, out var sh, sd, 1) ? sh.distance : sd; var from = camPos + side * (sg * s);
             float free = Physics.SphereCast(from, .18f, rot * Vector3.back, out var h, want, 1) ? h.distance : want; camDist = free < camDist ? free : Mathf.Lerp(camDist, free, 1 - Mathf.Exp(-7 * dt));
             cam.transform.SetPositionAndRotation(from + rot * new Vector3(Mathf.Sin(bob) * sway, Mathf.Abs(Mathf.Cos(bob)) * sway, -camDist), rot);
+            if (Mood.Night) { var kd = (cam.transform.position - target + Vector3.up * 1.6f).normalized; Shader.SetGlobalVector("_Key", new Vector4(kd.x, kd.y, kd.z, .30f)); }
             v.Hidden = camDist < .95f;      // squeezed against a wall: look through yourself, not at the back of your head
             Peek(cam.transform.position, target, dt); cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 62 - (me.charging ? 6 * me.charge : 0) + 9 * Mathf.InverseLerp(5, 12, sp), 1 - Mathf.Exp(-8 * dt)) + kick * .15f + punch * .5f; fx.Follow(cam.transform.position + cam.transform.forward * 5);
             if ((breathT -= dt) < 0) { breathT = sp > 4 ? .8f : 2.2f; foreach (var w in views) if (!w.Limp && (w.transform.position - cam.transform.position).sqrMagnitude < 150) { var hd = w.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Head); fx.Breath(hd.position + w.transform.forward * .16f + Vector3.up * .05f, w.transform.forward); } }
