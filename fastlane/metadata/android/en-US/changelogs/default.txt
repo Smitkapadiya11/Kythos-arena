@@ -1,6 +1,6 @@
 First release of Snow Fight.
 • Snowball battles from 1 vs 1 to 5 vs 5
-• Six fighters, each with their own power
+• Six fighters with two powers each
 • Five arenas, evening or night
 • Up to 10 players on one hotspot or Wi-Fi
 • Solo matches against computer players

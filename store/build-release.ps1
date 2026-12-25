@@ -22,11 +22,13 @@ if (-not $Unity) {
 }
 if (-not (Test-Path $Unity)) { throw "Unity not found at $Unity. Pass its path with -Unity." }
 
-# Google Play refuses a version code it has seen before, so each build takes the next one.
+# Google Play refuses a version code it has seen before, so each build takes the next one,
+# never lower than the code in Setup.cs.
+$first = [regex]::Match($setup, 'const int Code\s*=\s*(\d+)').Groups[1].Value
 New-Item -ItemType Directory -Force $Out | Out-Null
 $used = Get-ChildItem $Out -Filter "SnowFight-*.aab" | ForEach-Object { if ($_.Name -match '-code(\d+)\.aab$') { [int]$Matches[1] } }
 $last = ($used | Measure-Object -Maximum).Maximum
-$code = if ($last) { [int]$last + 1 } else { 1 }
+$code = [math]::Max([int]$last + 1, [math]::Max(1, [int]("0$first")))
 $file = Join-Path $Out "SnowFight-$name-code$code.aab"
 $log = Join-Path $Out "last-build.log"
 
