@@ -1,6 +1,6 @@
 # Snow Fight: One More Throw
 
-A third-person snowball fight for Android by [KAPADIYA TECH LABS](https://kapadiya.tech). Play alone against the computer, or with up to ten friends on one Wi-Fi network or hotspot.
+A third-person snowball fight for Android by [KAPADIYA TECH LABS](https://kapadiya.tech). Play alone against the computer, or with up to ten people on one Wi-Fi network or hotspot.
 
 | Path | What |
 | --- | --- |
