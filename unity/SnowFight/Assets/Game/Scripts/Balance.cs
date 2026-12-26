@@ -7,7 +7,7 @@ namespace SnowFight
     /// Plays many matches between computer players without drawing anything, to check that fights last long enough and no fighter is hopeless. Started with -balance <matches>.
     public static class Balance
     {
-        static int Only { get { var a = System.Environment.GetCommandLineArgs(); int i = System.Array.IndexOf(a, "-only"); return i < 0 ? -1 : int.Parse(a[i + 1]); } }
+        static int Only { get { var a = Switches.All; int i = System.Array.IndexOf(a, "-only"); return i < 0 ? -1 : int.Parse(a[i + 1]); } }
         public static void Run(int many)
         {
             var o = new StringBuilder("BALANCE\n"); var kills = new int[6]; var downs = new int[6]; var pts = new int[6]; var mins = new float[6]; var dmgBy = new float[6]; var special = new int[6]; var second = new int[6]; int tumbles = 0, downsAll = 0;

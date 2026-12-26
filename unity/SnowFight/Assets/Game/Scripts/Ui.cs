@@ -89,7 +89,7 @@ namespace SnowFight
         static List<(float t, Vector2 p)> script; static int step; static bool pressed;
         static bool Script(out bool down, out bool up, out Vector2 at)
         {
-            down = up = false; at = default; if (script == null) { script = new(); var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, "-click"); if (i >= 0) foreach (var c in a[i + 1].Split(';')) { var q = c.Split(':', ','); script.Add((int.Parse(q[0]), new Vector2(int.Parse(q[1]) * Screen.width / 1600f, (720 - int.Parse(q[2])) * Screen.height / 720f))); } }
+            down = up = false; at = default; if (script == null) { script = new(); var a = Switches.All; int i = Array.IndexOf(a, "-click"); if (i >= 0) foreach (var c in a[i + 1].Split(';')) { var q = c.Split(':', ','); script.Add((int.Parse(q[0]), new Vector2(int.Parse(q[1]) * Screen.width / 1600f, (720 - int.Parse(q[2])) * Screen.height / 720f))); } }
             if (step >= script.Count) return false; at = script[step].p; float t = Time.realtimeSinceStartup - script[step].t; if (t < 0) return true; if (!pressed) pressed = down = true; else if (t > .15f) { up = true; pressed = false; step++; } return true;
         }
         // ---- taps: press shrinks a little, letting go on the same thing does it ----

@@ -17,8 +17,10 @@ namespace SnowFight
         Animator an; SkinnedMeshRenderer skin; MeshRenderer[] extra; MaterialPropertyBlock mpb; Transform hips, head; readonly List<Rigidbody> rag = new(); Transform ball;
         float sunlit = 1; float legYaw, aimYaw, throwT, throwW, handW, flash, caked, fade, speed, ikW, lastL, lastR, stop, leg = .85f; bool throwing, backwards;
         Vector3 shove, shoveV, lean, lastVel; Vector3 footL, footR, stagger; class Splat { public Transform bone; public Vector3 at; public float size; } readonly Splat[] splats = { new(), new(), new(), new() }; int splatN; static readonly HumanBodyBones[] SplatOn = { HumanBodyBones.Head, HumanBodyBones.Chest, HumanBodyBones.Spine, HumanBodyBones.Hips, HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg };
-        int blinkAt = -1; float blink, dip, dipV, sway, swayT, lastFall, drive; bool wasUp; public static float Raise; Vector3 lag; float idle, breath, stride = 1, aimW = 1, riseB, downT, whole, scoop, scoopT, turnW; bool downed; Transform[] bones; Quaternion[] was; Vector3 hipWas; public bool pose, dance; float gripW, gripC, full, ready; float sway01 => Mathf.PerlinNoise(sway, swayT * .5f) * 2 - 1; Hands hands;
+        int blinkAt = -1; float blink, dip, dipV, sway, swayT, lastFall, drive; bool wasUp; public static float Raise; Vector3 lag; float idle, breath, stride = 1, aimW = 1, riseB, downT, whole, scoop, scoopT, turnW; bool downed; Transform[] bones; Quaternion[] was; Vector3 hipWas; public bool pose, dance; float gripW, gripC, full, ready; Quaternion[] bind; Vector3 hipBind; Quaternion[] footBind = new Quaternion[2]; Quaternion headBind; float stand; float sway01 => Mathf.PerlinNoise(sway, swayT * .5f) * 2 - 1; Hands hands;
 
+        /// No team glow around the fighter in the lobby.
+        public void Plain(Mesh close) { mpb.SetColor(IdTeam, Color.clear); if (close) skin.sharedMesh = close; }
         public void Init(Body b, GameAssets a, Color team, Mesh ballMesh)
         {
             body = b; cam = Camera.main.transform; lodT = Random.value * .2f; an = GetComponent<Animator>(); an.runtimeAnimatorController = a.motion; an.applyRootMotion = false;
@@ -28,7 +30,7 @@ namespace SnowFight
             Tall = head.position.y - transform.position.y + .215f; leg = hips.position.y - an.GetBoneTransform(HumanBodyBones.LeftFoot).position.y;
             ball = new GameObject("held", typeof(MeshFilter), typeof(MeshRenderer)).transform; ball.GetComponent<MeshFilter>().sharedMesh = ballMesh;
             ball.GetComponent<MeshRenderer>().sharedMaterial = a.snow; ball.SetParent(transform, false);
-            blinkAt = skin.sharedMesh.GetBlendShapeIndex("blink"); if (blinkAt < 0 && skin.sharedMesh.blendShapeCount > 0) blinkAt = 0; blink = Random.Range(1, 4f); sway = Random.value * 9; hands = new Hands(an); BuildRagdoll(); bones = hips.GetComponentsInChildren<Transform>(); was = new Quaternion[bones.Length]; legYaw = aimYaw = b.yaw;
+            blinkAt = skin.sharedMesh.GetBlendShapeIndex("blink"); if (blinkAt < 0 && skin.sharedMesh.blendShapeCount > 0) blinkAt = 0; blink = Random.Range(1, 4f); sway = Random.value * 9; hands = new Hands(an); BuildRagdoll(); bones = hips.GetComponentsInChildren<Transform>(); was = new Quaternion[bones.Length]; bind = new Quaternion[bones.Length]; for (int i = 0; i < bones.Length; i++) bind[i] = bones[i].localRotation; var up = Quaternion.Inverse(transform.rotation); hipBind = up * (hips.position - transform.position); headBind = up * head.rotation; footBind[0] = up * an.GetBoneTransform(HumanBodyBones.LeftFoot).rotation; footBind[1] = up * an.GetBoneTransform(HumanBodyBones.RightFoot).rotation; legYaw = aimYaw = b.yaw;
         }
 
         // ---- moments ----
@@ -84,7 +86,7 @@ namespace SnowFight
             skin.SetPropertyBlock(mpb); foreach (var x in extra) x.SetPropertyBlock(mpb);
             if (Limp)
             {
-                if (smooth > 0 && --smooth == 0) foreach (var r in rag) r.interpolation = RigidbodyInterpolation.Interpolate; foreach (var r in rag) r.linearVelocity += Vector3.down * ((Sim.BodyG - 9.81f) * dt); if (!downed) return; downT += dt; var off = body.pos - hips.position; off.y = 0; off = Vector3.ClampMagnitude(off, 1.5f) * Mathf.Min(1, downT * 2) * (22 * dt); foreach (var r in rag) r.linearVelocity += off;      // the limp body is steered to where the rules say it is. Its root stays put: moving it would drag every limb along a second time
+                if (smooth > 0 && --smooth == 0) foreach (var r in rag) r.interpolation = RigidbodyInterpolation.Interpolate; foreach (var r in rag) r.linearVelocity += Vector3.down * ((Sim.BodyG + Physics.gravity.y) * dt); if (!downed) return; downT += dt; var off = body.pos - hips.position; off.y = 0; off = Vector3.ClampMagnitude(off, 1.5f) * Mathf.Min(1, downT * 2) * (22 * dt); foreach (var r in rag) r.linearVelocity += off;      // the limp body is steered to where the rules say it is. Its root stays put: moving it would drag every limb along a second time
                 if (downT > .3f && body.down < Sim.RiseTime) Rise(pos); else return;
             }
             stagger = Vector3.Lerp(stagger, default, 1 - Mathf.Exp(-6 * dt)); transform.position = pos + (mine ? .5f : 1) * (transform.rotation * stagger); stop -= dt; an.speed = stop > 0 ? .05f : 1;                     // a tiny freeze sells the hit
@@ -100,7 +102,7 @@ namespace SnowFight
                 if (backwards) off = Mathf.DeltaAngle(180, off);
                 want = aimYaw + Mathf.Clamp(off, -75, 75);
             }
-            else { backwards = false; if (Mathf.Abs(Mathf.DeltaAngle(legYaw, aimYaw)) < 26) want = legYaw; }  // feet stay planted until the turn is big
+            else { backwards = false; if (!pose && Mathf.Abs(Mathf.DeltaAngle(legYaw, aimYaw)) < 26) want = legYaw; }  // feet stay planted until the turn is big
             bool rolling = body.dashTime > 0, rising = body.down > 0; if (rolling && sp > 1) { want = Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg; backwards = false; }
             aimW = Mathf.MoveTowards(aimW, rolling || rising ? 0 : 1, dt * (rolling ? 12 : 5)); if (!rising) legYaw = Mathf.LerpAngle(legYaw, want, 1 - Mathf.Exp(-(rolling ? 30 : 11) * dt)); riseB = Mathf.MoveTowards(riseB, 0, dt * 3.2f);
 
@@ -138,6 +140,7 @@ namespace SnowFight
             gripW = Mathf.MoveTowards(gripW, show || Whipping ? 1 : 0, dt * (throwing ? 16 : 9)); gripC = 1;
 
             ready = Mathf.MoveTowards(ready, show && !pose && !body.charging && !low && body.grounded && throwW <= 0 && speed < 2.4f && castT > CastLen && !dance ? 1 : 0, dt * 4);
+            stand = Mathf.MoveTowards(stand, pose && !dance ? 1 : 0, stand == 0 && pose && !dance ? 1 : dt * 4); if (pose) { full = .8f; fade = BallSize; }
             // standing still: breathe
             breath += dt * Mathf.Lerp(1.7f, 4, Mathf.Clamp01(speed / 6)); idle = show && speed < .4f && body.grounded && !body.charging && throwW <= 0 ? idle + dt : 0;
         }
@@ -163,13 +166,14 @@ namespace SnowFight
         void PlaceHands()
         {
             var face = Quaternion.Euler(0, Mathf.LerpAngle(legYaw, aimYaw, .6f), 0); Hands.Side R = hands.right, L = hands.left;
+            if (stand > 0) Stand(R, L);
             if (handW > 0)
             {
                 float w = Mathf.SmoothStep(0, 1, handW), rub = Mathf.Sin(Time.time * 17) * 24; var p = transform.position + face * new Vector3(.03f, leg * 1.36f + Mathf.Sin(Time.time * 17) * .006f, .33f); var roll = Quaternion.AngleAxis(rub, face * Vector3.forward);
-                Hands.Reach(R, p, face * new Vector3(-.55f, .25f, 1), roll * face * new Vector3(-.75f, .66f, 0), full, w); Hands.Reach(L, p, face * new Vector3(.55f, .25f, 1), roll * face * new Vector3(.75f, -.66f, 0), full, w); Hands.Close(L, w, .9f, full);
+                Hands.Reach(R, p, face * new Vector3(-.55f, .25f, 1), roll * face * new Vector3(-.75f, .66f, 0), full, w, pose ? face * new Vector3(.5f, -1, -.2f) : default); Hands.Reach(L, p, face * new Vector3(.55f, .25f, 1), roll * face * new Vector3(.75f, -.66f, 0), full, w, pose ? face * new Vector3(-.5f, -1, -.2f) : default); Hands.Close(L, w, .9f, full);
             }
             else if (throwW > 0) ThrowArms(R, L);
-            else if (pose) Hands.Reach(R, transform.position + face * new Vector3(.23f, leg * 1.3f + Mathf.Sin(breath) * .006f, .3f), face * new Vector3(-.45f, .5f, 1), face * new Vector3(-.35f, .9f, -.25f), full, 1);
+            else if (pose) { }
             // waiting with a snowball: held ready in front of the hip, never hanging down like a mannequin
             else if (ready > 0) Hands.Reach(R, transform.position + face * new Vector3(.25f, leg * 1.13f + Raise + Mathf.Sin(breath) * .007f, .27f + sway01 * .02f), face * new Vector3(-.4f, .35f, 1), face * new Vector3(-.55f, .8f, -.1f), full, Mathf.SmoothStep(0, 1, ready));
             if (scoop > 0) { float s = Mathf.Sin(scoopT * Mathf.PI) * .5f + .5f; var p = transform.position + face * new Vector3(.2f - .06f * s, .1f + .34f * s, .46f - .1f * s); Hands.Reach(R, p, face * new Vector3(-.2f, -.5f + .5f * s, 1), face * new Vector3(-.5f, -.5f + s, .2f), full, Mathf.SmoothStep(0, 1, scoop)); }
@@ -180,6 +184,27 @@ namespace SnowFight
                 a.y *= leg / .9f; var palm = ck is 1 or 4 ? Vector3.down : ck == 7 ? Vector3.forward : ck == 2 ? Vector3.back : Vector3.up; Hands.Reach(R, transform.position + face * a, face * new Vector3(-.1f, ck is 1 or 4 ? 0 : .8f, 1), face * palm, full, w); if (ck != 5) Hands.Reach(L, transform.position + face * new Vector3(-a.x, a.y, a.z), face * new Vector3(.1f, ck is 1 or 4 ? 0 : .8f, 1), face * palm, full, w);
             }
             Hands.Close(R, gripW, gripC, full);
+        }
+
+        /// In the lobby nobody is fighting: stand tall with the weight on one leg, the snowball on an open palm and the other arm hanging loose.
+        void Stand(Hands.Side R, Hands.Side L)
+        {
+            float w = Mathf.SmoothStep(0, 1, stand), sw = sway01, br = Mathf.Sin(breath), size = leg / .85f; var root = transform.rotation;
+            for (int i = 0; i < bones.Length; i++) bones[i].localRotation = Quaternion.Slerp(bones[i].localRotation, bind[i], w);
+            hips.position = Vector3.Lerp(hips.position, transform.position + root * (hipBind + new Vector3((.030f + sw * .012f) * size, (-.022f + br * .0015f) * size + dip * .6f, -.01f)), w); hips.rotation = Quaternion.Slerp(Quaternion.identity, root * Quaternion.Euler(0, -9, 2.6f + sw * .8f) * Quaternion.Inverse(root), w) * hips.rotation;
+            void Turn(HumanBodyBones b, float x, float y, float z) { var t = an.GetBoneTransform(b); if (t) t.rotation = Quaternion.Slerp(Quaternion.identity, root * Quaternion.Euler(x, y, z) * Quaternion.Inverse(root), w) * t.rotation; }
+            Turn(HumanBodyBones.Spine, -1, 3, -2.4f - sw * .6f); Turn(HumanBodyBones.Chest, -1.5f + br * .9f + shove.z * 20, 3, -1.8f - shove.x * 20); Turn(HumanBodyBones.LeftShoulder, 0, 0, -br * .8f); Turn(HumanBodyBones.RightShoulder, 0, 0, br * .8f);
+            float look = Mathf.PerlinNoise(swayT * .16f, 3) * 2 - 1; if (cam) { var c = Quaternion.Inverse(root) * (cam.position - transform.position); look += Mathf.Clamp(Mathf.Atan2(c.x, c.z) * Mathf.Rad2Deg, -45, 45) / 11 * .85f; } Turn(HumanBodyBones.Neck, 2, look * 4, 0); head.rotation = Quaternion.Slerp(head.rotation, root * Quaternion.Euler(1.5f + sw * 1.5f, look * 11, 1.6f) * headBind, w);
+            Leg(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, new Vector3(.105f * size, 0, -.035f), 13, 1, w); Leg(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, new Vector3(-.125f * size, 0, .09f * size), -17, 0, w);
+            float arm = (R.lower.position - R.upper.position).magnitude + (R.hand.position - R.lower.position).magnitude;
+            Hands.Reach(R, R.upper.position + root * new Vector3(.07f * arm, -.40f * arm + br * .005f + sw * .006f, .72f * arm), root * new Vector3(-.30f, .12f, 1), root * new Vector3(-.22f, 1, -.10f), full, w, root * new Vector3(.45f, -1, -.45f));
+            Hands.Reach(L, L.upper.position + root * new Vector3(-.19f * arm, -1.13f * arm, .13f * arm + sw * .006f), root * new Vector3(.10f, -1, .16f), root * new Vector3(.86f, .02f, -.62f), 0, w, root * new Vector3(-.55f, 0, -1)); Hands.Close(L, w, .74f, 0);
+        }
+        void Leg(HumanBodyBones u, HumanBodyBones l, HumanBodyBones f, Vector3 to, float toe, int side, float w)
+        {
+            var root = transform.rotation; Transform a = an.GetBoneTransform(u), b = an.GetBoneTransform(l), c = an.GetBoneTransform(f); var turn = root * Quaternion.Euler(0, toe, 0); var goal = transform.position + root * to + Vector3.up * (hipBind.y - leg); goal = Vector3.Lerp(c.position, goal, w);
+            float l1 = (b.position - a.position).magnitude, l2 = (c.position - b.position).magnitude, d = Mathf.Min((goal - a.position).magnitude, (l1 + l2) * .9995f); var line = (goal - a.position).normalized; var fwd = Vector3.ProjectOnPlane(turn * Vector3.forward, line).normalized; float x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Mathf.Sqrt(Mathf.Max(0, l1 * l1 - x * x)); var knee = a.position + line * x + fwd * h;
+            var spin = Quaternion.Slerp(Quaternion.identity, Quaternion.Euler(0, toe * .75f, 0), w); a.rotation = root * spin * Quaternion.Inverse(root) * a.rotation; a.rotation = Quaternion.FromToRotation(b.position - a.position, knee - a.position) * a.rotation; b.rotation = Quaternion.FromToRotation(c.position - b.position, a.position + line * d - b.position) * b.rotation; c.rotation = Quaternion.Slerp(c.rotation, turn * footBind[side], w);
         }
 
         /// The overhand throw: ball cocked behind the head while you hold, other arm at the target; then over the top, and down across the body.

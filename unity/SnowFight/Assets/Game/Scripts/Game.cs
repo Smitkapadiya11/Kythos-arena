@@ -24,8 +24,8 @@ namespace SnowFight
         /// Loading in small steps, so the opening picture stays alive while it happens.
         System.Collections.IEnumerator Begin()
         {
-            tested = Array.IndexOf(Environment.GetCommandLineArgs(), "-opening") < 0 && Environment.GetCommandLineArgs().Length > 1 && !Application.isMobilePlatform; if (tested) Application.runInBackground = true; opening = new GameObject("opening").AddComponent<Opening>(); yield return null; yield return null;
-            var args = Environment.GetCommandLineArgs(); autopilot |= Array.IndexOf(args, "-autopilot") >= 0;
+            tested = Array.IndexOf(Switches.All, "-opening") < 0 && Switches.All.Length > 1 && !Application.isMobilePlatform; if (tested) Application.runInBackground = true; opening = new GameObject("opening").AddComponent<Opening>(); yield return null; yield return null;
+            var args = Switches.All; autopilot |= Array.IndexOf(args, "-autopilot") >= 0;
             int si = Array.IndexOf(args, "-shots"); if (si >= 0) { shotDir = args[si + 1]; if (args.Length > si + 2 && float.TryParse(args[si + 2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var se)) shotEvery = se; if (args.Length > si + 3 && int.TryParse(args[si + 3], out var sm)) shotMax = sm; Application.runInBackground = true; }
             int ni = Array.IndexOf(args, "-mood"); if (ni >= 0) mood = args[ni + 1] == "night" ? 1 : 0;
             int ti = Array.IndexOf(args, "-time"); if (ti >= 0) matchTime = int.Parse(args[ti + 1]);
@@ -42,14 +42,16 @@ namespace SnowFight
             net.begin = i => { atHome = false; Match(i); }; net.toLobby = () => { atHome = true; Lobby(); home.Friends(); }; net.ended = why => { bool was_ = !atHome; if (was_) { atHome = true; Lobby(); } home.Friends(why); }; net.changed = () => { if (atHome) home.Refresh(); }; net.seat = Seat;
             for (int i = 0; i < 40; i++) pool.Push(MakeBall()); int wh = Array.IndexOf(args, "-who"); if (wh >= 0) type = int.Parse(args[wh + 1]); if (mood < 0) mood = PlayerPrefs.GetInt("sky", 2); atHome = !autopilot && studio == null; int q = Array.IndexOf(args, "-map"); if (q >= 0) mapPick = Array.IndexOf(Cast.Maps, args[q + 1]); q = Array.IndexOf(args, "-size"); if (q >= 0) size = Array.IndexOf(Cast.Size, int.Parse(args[q + 1])); q = Array.IndexOf(args, "-name"); if (q >= 0) net.myName = args[q + 1]; net.myType = type;
             if (Array.IndexOf(args, "-home") >= 0) atHome = true; q = Array.IndexOf(args, "-balance"); if (q >= 0) { Balance.Run(int.Parse(args[q + 1])); Application.Quit(); enabled = false; yield break; } int hs = Array.IndexOf(args, "-host"), jn = Array.IndexOf(args, "-join"); if (hs >= 0 || jn >= 0) { atHome = true; Application.runInBackground = true; Application.targetFrameRate = 60; } int po = Array.IndexOf(args, "-poster"); if (po >= 0) { StartCoroutine(Poster(args[po + 1])); yield break; } home.Init(assets, fx, net); home.gameObject.SetActive(false); opening.At(.86f); yield return null; if (atHome) Lobby(); opening.At(1); if (!tested) while (!opening.Enough) { Shots(); yield return null; } if (hs >= 0) { hostAt = int.Parse(args[hs + 1]); net.size = Cast.Size[size]; net.map = mapPick; net.sky = mood; net.level = level; net.bots = Array.IndexOf(args, "-nobots") < 0; Debug.Log("HOST " + net.Host()); home.Friends(); } if (jn >= 0) { Debug.Log("JOIN " + net.Join(args[jn + 1])); home.Friends(); } if (!atHome) Match(Plan()); ready = true; opening.Leave(); if (assets.store) yield break;
+#if !UNITY_ANDROID || UNITY_EDITOR
             try { log = new StreamWriter(Path.Combine(Application.persistentDataPath, "speed.csv")) { AutoFlush = true }; log.WriteLine($"# {SystemInfo.deviceModel}, {SystemInfo.graphicsDeviceName}, {SystemInfo.systemMemorySize} MB, {Screen.width}x{Screen.height}, {hz} Hz\nseconds,average_fps,slowest_1_percent_fps,worst_ms"); } catch (IOException) { }
+#endif
         }
 
         /// The photo behind the opening screen: six people in the middle of a snowball fight on the village square.  -poster <folder>
         System.Collections.IEnumerator Poster(string dir)
         {
             Destroy(opening.gameObject); home.enabled = false; Application.runInBackground = true; Directory.CreateDirectory(dir); Time.captureDeltaTime = Studio.Dt; LoadMap(Cast.HomePlace); Mood.Set(mood != 0, assets, mapAssets); KeyLight(-.55f, .45f, -1, 1.35f); Shader.SetGlobalColor("_FxTint", new Color(1.15f, 1.12f, 1.12f)); sim = new Sim(map, 999, 999, 1); UnityEngine.Random.InitState(7);
-            (int who, float x, float z, float yaw, int act)[] cast = { (0, -1.42f, -2.05f, 92, 0), (4, 1.42f, -2.1f, 218, 1), (2, .05f, -1.75f, 184, 2), (5, -.72f, -.35f, 158, 3), (1, .82f, .1f, 200, 4), (3, 2.0f, 1.25f, 215, 5) }; bool icon = Array.IndexOf(Environment.GetCommandLineArgs(), "-icon") >= 0; if (icon) { cast = new[] { (2, 0f, -2.4f, 172f, 6) }; FighterView.Raise = .47f; }   // one fighter close up, for the app icon
+            (int who, float x, float z, float yaw, int act)[] cast = { (0, -1.42f, -2.05f, 92, 0), (4, 1.42f, -2.1f, 218, 1), (2, .05f, -1.75f, 184, 2), (5, -.72f, -.35f, 158, 3), (1, .82f, .1f, 200, 4), (3, 2.0f, 1.25f, 215, 5) }; bool icon = Array.IndexOf(Switches.All, "-icon") >= 0; if (icon) { cast = new[] { (2, 0f, -2.4f, 172f, 6) }; FighterView.Raise = .47f; }   // one fighter close up, for the app icon
             foreach (var c in cast) { var b = sim.Add("", c.who, c.act % 2, false); me ??= b; b.pos = new Vector3(c.x, 0, c.z); b.yaw = c.yaw; b.grounded = true; b.ammo = 5; b.vel = c.act is 2 ? Sim.Dir(c.yaw) * 7 : c.act == 3 ? Sim.Dir(c.yaw) * 6 : default; View(b); }
             var balls = new List<Transform>(); (Vector3 at, float s)[] fly = { (new(-.62f, 1.5f, -1.75f), .13f), (new(.42f, 1.28f, -1.6f), .12f), (new(-.35f, 1.55f, 1.4f), .14f), (new(.3f, 1.9f, 2.2f), .15f), (new(-3.0f, 1.9f, 1.1f), .14f), (new(3.1f, 1.7f, -.4f), .15f), (new(-.1f, 2.5f, 4.5f), .15f), (new(2.9f, 2.4f, 4.0f), .15f) }; foreach (var q in fly) { var t = MakeBall(); t.gameObject.SetActive(true); t.localScale = Vector3.one * q.s; t.position = q.at; balls.Add(t); }
             const int N = 78; cam.fieldOfView = 47; for (int f = 0; f < N + 24; f++)
@@ -81,7 +83,7 @@ namespace SnowFight
 
         static void KeyLight(float x, float y, float z, float power) { Shader.SetGlobalFloat("_Clear", power > 0 ? .7f : 0); var d = new Vector3(x, y, z).normalized; Shader.SetGlobalVector("_Key", new Vector4(d.x, d.y, d.z, power)); }
 
-        Material streak; readonly bool clean = Array.IndexOf(Environment.GetCommandLineArgs(), "-clean") >= 0;   // pictures for the store page: no frame rate on them
+        Material streak; readonly bool clean = Array.IndexOf(Switches.All, "-clean") >= 0;   // pictures for the store page: no frame rate on them
         Transform MakeBall()
         {
             var g = new GameObject("snowball", typeof(MeshFilter), typeof(MeshRenderer)); g.GetComponent<MeshFilter>().sharedMesh = sphere; g.GetComponent<MeshRenderer>().sharedMaterial = assets.snow; g.SetActive(false); if (!streak) streak = new Material(assets.glowBlend) { mainTexture = Texture2D.whiteTexture };
@@ -134,12 +136,17 @@ namespace SnowFight
         /// Start screen: your fighter in the chosen place, nobody else.
         void Lobby()
         {
-            home.Current(type, size, mapPick, mood, level); LoadMap(Cast.HomePlace); Clear(); Mood.Set(mood != 0, assets, mapAssets); KeyLight(-.6f, .5f, -1, mood != 0 ? 1.0f : .45f); sim = new Sim(map, 99999, 99999, 1); me = sim.Add(net.myName, type, 0, false); View(me); views[0].pose = true; props.Build(sim); var at = Vector3.zero;
+            home.Current(type, size, mapPick, mood, level); LoadMap(Cast.HomePlace); Clear(); Mood.Set(mood != 0, assets, mapAssets); KeyLight(-.6f, .5f, -1, mood != 0 ? 1.0f : .45f); sim = new Sim(map, 99999, 99999, 1); me = sim.Add(net.myName, type, 0, false); View(me); views[0].pose = true; views[0].Plain(assets.close?[type]); Sharp(true); props.Build(sim); var at = Vector3.zero;
             me.pos = at; me.yaw = 180; me.vel = default; was = seen = new[] { at }; moments = new Moments(sim, me); sim.events.Clear(); hud.gameObject.SetActive(false); home.gameObject.SetActive(true); net.myTrail = Mathf.Clamp(moments.book.trail, 0, Mathf.Min(7, Cast.Level(moments.book.xp).level - 1)); home.Show(moments.book, moments.Save);
         }
 
+        /// One fighter close to the camera: smooth edges and fine shadows. In a match the same work goes into speed.
+        void Sharp(bool on) { if (!urp) return; urp.msaaSampleCount = on ? 4 : 2; urp.shadowDistance = on ? 9 : 24; urp.mainLightShadowmapResolution = on ? 2048 : 1024; if (Application.isMobilePlatform) { if (on) { matchScale = urp.renderScale; urp.renderScale = Mathf.Clamp(1300f / Screen.height, .7f, 1); } else urp.renderScale = matchScale; } }
+        float matchScale = 1;
+
         void Match(Net.Info i)
         {
+            Sharp(false);
             LoadMap(i.map); lastMap = i.map; Clear(); Mood.Set(i.night, assets, mapAssets); matches++; bool guest = net.role == Net.Role.Guest; int my = guest ? i.you : 0; sim = new Sim(map, i.duration, i.limit, Environment.TickCount) { guest = guest };
             foreach (var e in i.all) { var b = sim.Add(e.name, e.type, e.team, e.bot); b.trail = e.trail; if (net.role == Net.Role.Host && !e.bot && b.id > 0) b.queue = new Queue<(uint, Cmd)>(); } me = sim.bodies[my]; net.sim = sim; net.bodies = sim.bodies;
             foreach (var b in sim.bodies) { View(b); if (!guest && b != me) bots.Add(new Bot(sim, b, i.level)); } pilot = new Bot(sim, me, 2);
@@ -161,7 +168,7 @@ namespace SnowFight
             if (atHome) { views[0].aimAt = cam.transform.position; views[0].Animate(me.pos, dt); props.Show(sim, cam, dt); Shots(); if (net.role == Net.Role.Host && net.players.Count > hostAt) { hostAt = 99; home.friends(); } return; }
             hud.ReadInput(dt, 1 - friction * .4f); jumpQ |= hud.jump; slideQ |= hud.slide; dashQ |= hud.dash; specialQ |= hud.special; special2Q |= hud.special2; bool guest = net.role == Net.Role.Guest;
             if (!autopilot) { yaw += hud.look.x; pitch = Mathf.Clamp(pitch - hud.look.y, -40, 45); }
-            if (Application.isMobilePlatform && !sim.over && Input.GetKeyDown(KeyCode.Escape)) { if (Time.unscaledTime - backAt < 2.5f) { GoHome(); return; } backAt = Time.unscaledTime; hud.Say("LEAVE?", "Press back again to go to the start screen", 2.4f); }
+            if (Application.isMobilePlatform && Input.GetKeyDown(KeyCode.Escape)) { if (sim.over) hud.home |= card != null; else { if (Time.unscaledTime - backAt < 2.5f) { GoHome(); return; } backAt = Time.unscaledTime; hud.Say("LEAVE?", "Press back again to go to the start screen", 2.4f); } }
             if (sim.over) { if (over == 0) EndMatch(); over += dt; if (guest) hud.Wait(net.Silence > 2 ? "Looking for the host..." : "Waiting for the host to start the next one"); if (card == null && over > 1.6f) { card = moments.End(new System.Random()); hud.End(card, -1); } if (card != null && hud.pick >= 0) { moments.Pick(card.tries[hud.pick]); hud.Chosen(hud.pick); fx.Ui("confirm", 0, .5f); } if (card != null && hud.home) { if (net.role == Net.Role.Host) { net.Finish(); atHome = true; Lobby(); home.Friends(); } else GoHome(); return; } if (card != null && !guest && (hud.again || autopilot && over > 9)) { var i = Plan(); if (net.role == Net.Role.Host) net.Begin(i); Match(i); return; } }
 
             if (guest) { net.Place(dt); for (int i = 0; i < was.Length; i++) if (i != me.id) was[i] = sim.bodies[i].pos; was[me.id] += net.shift; net.shift = default; if (net.Silence > 1.5f && !sim.over) hud.Say("ONE MOMENT", "Looking for the host...", .5f); }
@@ -196,7 +203,7 @@ namespace SnowFight
         void HomeCamera()
         {
             // every fighter fills the same part of the picture, feet to hair, whatever their height
-            float t = Time.unscaledTime, tall = views[0].Tall, wide = Mathf.Min(1, cam.aspect / 1.7f); var at = new Vector3(0, tall * .475f, 0); cam.fieldOfView = 30; float away = tall * 2.5f / Mathf.Lerp(1, wide, .5f); cam.transform.position = Quaternion.Euler(0, 180 + Mathf.Sin(t * .13f) * 4, 0) * new Vector3(0, tall * .56f + Mathf.Sin(t * .21f) * .03f, away); cam.transform.LookAt(at); me.yaw = 180 + home.turn; fx.Follow(cam.transform.position + cam.transform.forward * 3);
+            float t = Time.unscaledTime, tall = views[0].Tall, wide = Mathf.Min(1, cam.aspect / 1.7f); var at = new Vector3(0, tall * .462f, 0); cam.fieldOfView = 30; float away = tall * 2.32f / Mathf.Lerp(1, wide, .5f); cam.transform.position = Quaternion.Euler(0, 180 + Mathf.Sin(t * .13f) * 4, 0) * new Vector3(0, tall * .56f + Mathf.Sin(t * .21f) * .03f, away); cam.transform.LookAt(at); me.yaw = 166 + home.turn; fx.Follow(cam.transform.position + cam.transform.forward * 3);
         }
 
         // ---- camera: over the right shoulder, breathing with the run ----

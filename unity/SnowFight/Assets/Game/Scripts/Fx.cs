@@ -58,7 +58,10 @@ namespace SnowFight
             var t = new Texture2D(128, 128, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp }; var px = new Color32[16384]; for (int i = 0; i < px.Length; i++) { float d = new Vector2(i % 128 - 63.5f, i / 128 - 63.5f).magnitude / 63.5f; px[i] = new Color(1, 1, 1, d > 1 ? 0 : Mathf.Pow(Mathf.Clamp01(1 - Mathf.Abs(d - .86f) / .12f), 1.5f) + Mathf.Pow(d, 5) * .22f); }
             t.SetPixels32(px); t.Apply(true, true); return t;
         }
-        public void Place(string map) { var c = clips.TryGetValue(map == "home" ? "music_menu" : "amb_" + map, out var w) ? w : null; if (amb.clip == c) return; amb.clip = c; if (c) amb.Play(); }
+        public void Loud() => amb.volume = place == "home" ? .5f * Music : .5f;
+        /// The lobby song is one file: sfx/music_lobby_song.ogg. While there is none, the older tune plays.
+        public static float Music = 1; string place = "";
+        public void Place(string map) { place = map; Loud(); var c = map == "home" ? clips.TryGetValue("music_lobby_song", out var a) || clips.TryGetValue("music_lobby_song_draft", out a) || clips.TryGetValue("music_menu", out a) ? a : null : clips.TryGetValue("amb_" + map, out var w) ? w : null; if (amb.clip == c) return; amb.clip = c; if (c) amb.Play(); }
         /// A ring of light on the ground that runs outwards: powers, warnings, landings.
         public void Wave(Vector3 at, Color c, float size, float life) { var r = rings[ringN++ % rings.Length]; r.age = 0; r.life = life; r.size = size; r.c = c; r.t.position = at + Vector3.up * .06f; r.t.gameObject.SetActive(true); }
         public void Spark(Vector3 at, Color c, int n, float speed, float spread = .3f, float size = .09f, float up = 1)
@@ -100,7 +103,7 @@ namespace SnowFight
         void Update()
         {
             foreach (var r in rings) { if (r.age > r.life) continue; r.age += Time.deltaTime; float k = r.age / r.life; if (k >= 1) { r.t.gameObject.SetActive(false); continue; } r.t.localScale = Vector3.one * (r.size * (1 - (1 - k) * (1 - k))); var c = r.c; c.a = (1 - k) * (1 - k); hue[0] = hue[1] = hue[2] = hue[3] = c; r.m.colors = hue; }
-            int n = Mathf.Min(printN, prints.Length); if (n > 0 && printMat) Graphics.RenderMeshInstanced(new RenderParams(printMat) { worldBounds = new Bounds(Vector3.zero, Vector3.one * 80) }, printMesh, 0, prints, n); n = Mathf.Min(splatN, splats.Length); if (n > 0) Graphics.RenderMeshInstanced(new RenderParams(splatMat) { worldBounds = new Bounds(Vector3.zero, Vector3.one * 80) }, splatMesh, 0, splats, n);
+            int n = Mathf.Min(printN, prints.Length); if (!SystemInfo.supportsInstancing) return; if (n > 0 && printMat) Graphics.RenderMeshInstanced(new RenderParams(printMat) { worldBounds = new Bounds(Vector3.zero, Vector3.one * 80) }, printMesh, 0, prints, n); n = Mathf.Min(splatN, splats.Length); if (n > 0) Graphics.RenderMeshInstanced(new RenderParams(splatMat) { worldBounds = new Bounds(Vector3.zero, Vector3.one * 80) }, splatMesh, 0, splats, n);
         }
 
         AudioClip Pick(string n, int k) => clips.TryGetValue(k > 0 ? n + "_" + Random.Range(0, k) : n, out var c) ? c : null;

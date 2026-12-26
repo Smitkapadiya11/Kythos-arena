@@ -21,4 +21,7 @@ LETTERS
 Alfa Slab One, Patua One and Dosis
 (SIL Open Font License)
 
+SAFETY
+Bouncy Castle encryption (MIT License)
+
 Made with Unity

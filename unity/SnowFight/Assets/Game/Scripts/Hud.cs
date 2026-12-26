@@ -17,7 +17,7 @@ namespace SnowFight
 
         public void Init(GameAssets a, Fx f)
         {
-            Make(a, f, 1); touch = Application.isMobilePlatform || System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-touch") >= 0; play = Layer("play");
+            Make(a, f, 1); touch = Application.isMobilePlatform || System.Array.IndexOf(Switches.All, "-touch") >= 0; play = Layer("play");
             hurt = Flat(play, default, default, default, default); Fill(hurt.rectTransform); hurt.sprite = frost;
             // score: both bars fill towards the winning line, so the finish always feels near
             var top = Glass(play, Top, new Vector2(0, -44), new Vector2(430, 68)); topB = top.rectTransform; clock = Txt(top.transform, "", Mid, new Vector2(0, 4), 38, Color.white, TextAnchor.MiddleCenter, true); scoreA = Txt(top.transform, "0", L, new Vector2(64, 6), 46, Blue, TextAnchor.MiddleCenter, true); scoreB = Txt(top.transform, "0", R, new Vector2(-64, 6), 46, Foe, TextAnchor.MiddleCenter, true);
