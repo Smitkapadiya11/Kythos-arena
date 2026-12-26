@@ -4,3 +4,4 @@ First release of Snow Fight.
 • Five arenas, evening or night
 • Up to 10 players on one hotspot or Wi-Fi
 • Solo matches against computer players
+• Matches with friends are encrypted
