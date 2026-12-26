@@ -1,4 +1,4 @@
-// Kythos Arena service worker.
+// Snow Fight service worker.
 // Big static assets (models, maps, sounds, textures): stale-while-revalidate, so a returning player loads instantly
 // and still gets updates on the next visit. Pages and code: network-first with offline fallback.
 const CACHE = 'kythos-v2';
