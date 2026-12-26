@@ -13,6 +13,7 @@ namespace SnowFight.EditorTools
 {
     public class Importer : AssetPostprocessor
     {
+        public override uint GetVersion() => 2;
         public static readonly string[] Loops = { "Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Jump_Loop", "Slide_Loop", "Crouch_Idle_Loop", "Crouch_Fwd_Loop", "Dance_Loop" }, Keep = { "OverhandThrow", "Roll", "LayToIdle", "Yes" };
         void OnPreprocessModel()
         {
@@ -32,7 +33,7 @@ namespace SnowFight.EditorTools
         void OnPreprocessTexture()
         {
             if (!assetPath.StartsWith("Assets/Game/")) return; var t = (TextureImporter)assetImporter; bool nrm = assetPath.Contains("_nrm") || assetPath.Contains("_nor."), light = assetPath.Contains("_light") || assetPath.Contains("_mask") || assetPath.Contains("_mat.");
-            t.textureType = nrm ? TextureImporterType.NormalMap : TextureImporterType.Default; t.sRGBTexture = !nrm && !light; t.mipmapEnabled = true; t.wrapMode = light ? TextureWrapMode.Clamp : TextureWrapMode.Repeat; t.anisoLevel = light ? 1 : 4; if (assetPath.Contains("_hair.")) { t.alphaIsTransparency = true; t.mipMapsPreserveCoverage = true; t.alphaTestReferenceValue = .42f; t.wrapMode = TextureWrapMode.Clamp; } t.maxTextureSize = assetPath.Contains("/Fighters/") && !nrm || light || assetPath.Contains("_sky") ? 2048 : 1024;
+            t.textureType = nrm ? TextureImporterType.NormalMap : TextureImporterType.Default; t.sRGBTexture = !nrm && !light; t.mipmapEnabled = true; t.wrapMode = light ? TextureWrapMode.Clamp : TextureWrapMode.Repeat; t.anisoLevel = light ? 1 : 4; if (assetPath.Contains("_hair.")) { t.alphaIsTransparency = true; t.mipMapsPreserveCoverage = true; t.alphaTestReferenceValue = .42f; t.wrapMode = TextureWrapMode.Clamp; } t.maxTextureSize = assetPath.Contains("/Fighters/") && !assetPath.Contains("_mat.") ? 4096 : assetPath.Contains("/Fighters/") || light || assetPath.Contains("_sky") ? 2048 : 1024;
             t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = t.maxTextureSize, format = light ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6 });
         }
         void OnPreprocessAudio()
@@ -55,7 +56,7 @@ namespace SnowFight.EditorTools
 
     public static class Setup
     {
-        const string G = "Assets/Game/", Version = "1.0.2"; const int Code = 12;
+        const string G = "Assets/Game/", Version = "1.0.3"; const int Code = 13;
         static T Load<T>(string p) where T : Object { var a = AssetDatabase.LoadAssetAtPath<T>(G + p); if (!a) throw new FileNotFoundException(G + p); return a; }
         static Texture2D Tex(string n) => Load<Texture2D>("Textures/" + n + (File.Exists(G + "Textures/" + n + ".jpg") ? ".jpg" : ".png"));
         static T Save<T>(T o, string p) where T : Object { AssetDatabase.DeleteAsset(G + p); AssetDatabase.CreateAsset(o, G + p); return o; }
@@ -66,8 +67,8 @@ namespace SnowFight.EditorTools
             Directory.CreateDirectory(G + "Made"); AssetDatabase.Refresh(); if (!AssetDatabase.LoadAllAssetsAtPath(G + "Anims/ual1.fbx").Any(c => c.name == Importer.Keep[1])) foreach (var q in new[] { "ual1", "ual2" }) AssetDatabase.ImportAsset(G + $"Anims/{q}.fbx", ImportAssetOptions.ForceUpdate); Player(); Pipeline(); var a = ScriptableObject.CreateInstance<GameAssets>();
             var arena = Shader.Find("SnowFight/Arena"); var glow = Shader.Find("SnowFight/Glow"); var lit = Shader.Find("SnowFight/Fighter");
             a.glowAdd = Save(new Material(glow), "Made/glow_add.mat"); a.glowAdd.SetFloat("_Dst", 1); a.glowBlend = Save(new Material(glow), "Made/glow_blend.mat");
-            a.snow = Save(new Material(lit), "Made/snow.mat"); a.snow.SetTexture("_Tex", Tex("snow")); a.snow.SetTexture("_Nrm", Tex("snow_02_nor")); a.wall = Save(new Material(lit), "Made/wall.mat"); a.wall.SetTexture("_Tex", Tex("snow")); a.wall.SetTexture("_Nrm", Tex("snow_02_nor")); a.toy = Save(new Material(Shader.Find("SnowFight/Toy")), "Made/toy.mat"); a.toys = Load<GameObject>("Maps/pickups.fbx"); a.noise = Tex("noise"); a.big = Load<Font>("Fonts/Resources/PatuaOne.ttf"); a.small = Load<Font>("Fonts/Dosis-Bold.ttf");
-            foreach (var id in Cast.Maps.Append("home")) Map(id, arena, glow); a.motion = Motion(); a.fighters = Cast.All.Select(h => Fighter(h.id, lit)).ToArray(); Save(a, "Resources/GameAssets.asset"); Scene(a); AssetDatabase.SaveAssets(); Debug.Log("SETUP DONE");
+            a.snow = Save(new Material(lit), "Made/snow.mat"); a.snow.SetTexture("_Tex", Tex("ball")); a.snow.SetTexture("_Nrm", Tex("ball_nor")); a.wall = Save(new Material(lit), "Made/wall.mat"); a.wall.SetTexture("_Tex", Tex("snow")); a.wall.SetTexture("_Nrm", Tex("snow_02_nor")); a.toy = Save(new Material(Shader.Find("SnowFight/Toy")), "Made/toy.mat"); a.toys = Load<GameObject>("Maps/pickups.fbx"); a.noise = Tex("noise"); a.big = Load<Font>("Fonts/Resources/PatuaOne.ttf"); a.small = Load<Font>("Fonts/Dosis-Bold.ttf");
+            foreach (var id in Cast.Maps.Append("home")) Map(id, arena, glow); a.motion = Motion(); a.fighters = Cast.All.Select(h => Fighter(h.id, lit)).ToArray(); a.close = Cast.All.Select(h => Close(h.id)).ToArray(); Save(a, "Resources/GameAssets.asset"); Scene(a); AssetDatabase.SaveAssets(); Debug.Log("SETUP DONE");
         }
 
         static void Player()
@@ -117,6 +118,12 @@ namespace SnowFight.EditorTools
             var a = ScriptableObject.CreateInstance<MapAssets>(); a.scene = pf; a.lights = new[] { Tex(L + "_ground_light"), Tex(L + "_props_light"), Tex(L + "_ground_night_light"), Tex(L + "_props_night_light") }; a.rules = Load<TextAsset>($"Maps/{id}.json"); Save(a, $"Resources/map_{id}.asset");
         }
 
+        /// Made once per change of the fighter or of the recipe: it takes a while.
+        static Mesh Close(string id)
+        {
+            string p = $"Made/{id}_lobby.asset"; var old = AssetDatabase.LoadAssetAtPath<Mesh>(G + p); System.DateTime T(string f) => File.GetLastWriteTimeUtc(G + f); if (old && T(p) > T($"Fighters/{id}.fbx") && T(p) > T($"Fighters/h_{id}_{id}_tex.jpg") && T(p) > T("Editor/Detail.cs")) return old;
+            var s = Load<GameObject>($"Fighters/{id}.fbx").GetComponentInChildren<SkinnedMeshRenderer>(); return Save(Detail.Make(id, s.sharedMesh, 1 / s.sharedMesh.bindposes[0].lossyScale.x), p);
+        }
         static GameObject Fighter(string id, Shader lit)
         {
             var src = Load<GameObject>($"Fighters/{id}.fbx"); var av = src.GetComponent<Animator>()?.avatar; Debug.Log($"AVATAR {id} human={(av ? av.isHuman : false)} valid={(av ? av.isValid : false)}");
@@ -153,7 +160,21 @@ namespace SnowFight.EditorTools
             new GameObject("Game", typeof(Game)); string p = G + "Made/Arena.unity"; EditorSceneManager.SaveScene(s, p); EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(p, true) };
         }
 
-        static void Build(BuildTarget t, string path) { Directory.CreateDirectory(Path.GetDirectoryName(path)); var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { G + "Made/Arena.unity" }, locationPathName = path, target = t, options = BuildOptions.CompressWithLz4HC }); Debug.Log($"BUILD {r.summary.result} {r.summary.totalSize / 1048576} MB"); if (r.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(1); }
+        /// The song made on a free plan is for one phone only. No other build may hold it.
+        // Android wants its own icons: without them phones show the Unity logo. The round and square shapes are cut from a picture with a wide margin.
+        static void Icons(NamedBuildTarget an, Texture2D ic)
+        {
+            Texture2D back = Load<Texture2D>("UI/icon_back.png"), front = Load<Texture2D>("UI/icon_front.png"), mono = Load<Texture2D>("UI/icon_mono.png");
+            foreach (var kind in PlayerSettings.GetSupportedIconKinds(an))
+            {
+                var all = PlayerSettings.GetPlatformIcons(an, kind);
+                foreach (var i in all) if (i.maxLayerCount >= 3) i.SetTextures(back, front, mono); else if (i.maxLayerCount == 2) i.SetTextures(back, front); else i.SetTextures(ic);
+                PlayerSettings.SetPlatformIcons(an, kind, all); Debug.Log($"ICONS {kind}: {all.Length}, {(all.Length > 0 ? all[0].maxLayerCount : 0)} layers");
+            }
+        }
+        static bool Has(string a) => System.Environment.GetCommandLineArgs().Contains(a);
+        static void NoDraft() { if (!System.Environment.GetCommandLineArgs().Contains("-draftsong") && Directory.GetFiles("Assets", "*draft*", SearchOption.AllDirectories).FirstOrDefault(f => !f.EndsWith(".cs")) is string f) throw new System.Exception("A draft that may not be given to others is in the project: " + f); }
+        static void Build(BuildTarget t, string path) { NoDraft(); if (t == BuildTarget.Android) Icons(NamedBuildTarget.Android, Load<Texture2D>("UI/icon.png")); Directory.CreateDirectory(Path.GetDirectoryName(path)); var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { G + "Made/Arena.unity" }, locationPathName = path, target = t, options = BuildOptions.CompressWithLz4HC }); Debug.Log($"BUILD {r.summary.result} {r.summary.totalSize / 1048576} MB"); if (r.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(1); }
         static void Tools()
         {
             var t = System.Type.GetType("UnityEditor.Android.AndroidExternalToolsSettings, UnityEditor.Android.Extensions"); void Set(string n, string v) => t.GetProperty(n).SetValue(null, v);
@@ -162,12 +183,12 @@ namespace SnowFight.EditorTools
         static void Store(bool on) { var a = Load<GameAssets>("Resources/GameAssets.asset"); a.store = on; EditorUtility.SetDirty(a); AssetDatabase.SaveAssets(); }
         static string Arg(string n) { var a = System.Environment.GetCommandLineArgs(); int i = System.Array.IndexOf(a, n); return i >= 0 && i + 1 < a.Length ? a[i + 1] : ""; }
         /// The file to put on a phone by hand: signed with the test key, shows the frame rate.
-        public static void Apk() { Tools(); Store(false); PlayerSettings.Android.useCustomKeystore = false; EditorUserBuildSettings.buildAppBundle = false; Build(BuildTarget.Android, $"Build/SnowFight-{Version}.apk"); }
+        public static void Apk() { Tools(); Store(false); PlayerSettings.Android.useCustomKeystore = false; EditorUserBuildSettings.buildAppBundle = false; Build(BuildTarget.Android, Has("-draftsong") ? $"Build/SnowFight-{Version}-DRAFT-song-own-phone-only.apk" : $"Build/SnowFight-{Version}.apk"); }
         /// The file for Google Play:  -executeMethod SnowFight.EditorTools.Setup.Bundle -out <file.aab> [-code <number>], key from KEY_FILE, KEY_ALIAS, KEY_PASS. The key is never written into the project.
         public static void Bundle()
         {
             string E(string n) => System.Environment.GetEnvironmentVariable(n) ?? ""; string path = Arg("-out"); if (path == "") path = $"Build/SnowFight-{Version}.aab"; Tools(); int was = PlayerSettings.Android.bundleVersionCode; if (int.TryParse(Arg("-code"), out int code)) PlayerSettings.Android.bundleVersionCode = code; bool key = File.Exists(E("KEY_FILE"));
-            try { Store(true); if (key) { PlayerSettings.Android.useCustomKeystore = true; PlayerSettings.Android.keystoreName = E("KEY_FILE"); PlayerSettings.Android.keyaliasName = E("KEY_ALIAS"); PlayerSettings.Android.keystorePass = PlayerSettings.Android.keyaliasPass = E("KEY_PASS"); } else Debug.Log("NO KEY: this file is signed with the test key, good for checking only"); EditorUserBuildSettings.buildAppBundle = true; Build(BuildTarget.Android, path); }
+            if (System.Environment.GetCommandLineArgs().Contains("-draftsong")) throw new System.Exception("never with the draft song"); try { Store(true); if (key) { PlayerSettings.Android.useCustomKeystore = true; PlayerSettings.Android.keystoreName = E("KEY_FILE"); PlayerSettings.Android.keyaliasName = E("KEY_ALIAS"); PlayerSettings.Android.keystorePass = PlayerSettings.Android.keyaliasPass = E("KEY_PASS"); } else Debug.Log("NO KEY: this file is signed with the test key, good for checking only"); EditorUserBuildSettings.buildAppBundle = true; Build(BuildTarget.Android, path); }
             finally { PlayerSettings.Android.useCustomKeystore = false; PlayerSettings.Android.keystoreName = PlayerSettings.Android.keyaliasName = PlayerSettings.Android.keystorePass = PlayerSettings.Android.keyaliasPass = ""; PlayerSettings.Android.bundleVersionCode = was; EditorUserBuildSettings.buildAppBundle = false; Store(false); }
         }
         public static void AllWindows() { All(); Windows(); }

@@ -14,10 +14,10 @@ namespace SnowFight
     {
         public int id, team, type, trail; public string name; public bool bot;
         public Vector3 pos, vel; public float yaw, radius, speed, hp, maxHp;
-        public bool alive, grounded, charging, crouch; public float charge, fullFor, respawnAt, safeUntil, ammoTimer, slideTime, slideCd, dashTime, dashCd, specialCd, slow, down, root, fast, rush, special2Cd, daze, toughUntil, shield, overUntil, regenUntil, seenUntil, hurtAt = -99;
+        public bool alive, grounded, charging, crouch; public float charge, fullFor, respawnAt, safeUntil, ammoTimer, slideTime, slideCd, dashTime, dashCd, specialCd, slow, down, root, fast, rush, special2Cd, daze, toughUntil, shield, overUntil, regenUntil, seenUntil, downEnd, hurtAt = -99;
         public int ammo, free, kills, deaths, assists, points, streak, lastHitBy; public readonly float[] hurt = new float[10], hurtT = new float[10]; public readonly bool[] hurtR = new bool[10];
         public Cmd cmd, prev;
-        public Queue<(uint seq, Cmd cmd)> queue; public uint seq; public int starve;       // a friend's phone sends these
+        public Queue<(uint seq, Cmd cmd)> queue; public uint seq; public int starve; public float pace = 12;       // a friend's phone sends these
         public Hero Hero => Cast.All[type]; public bool Low => slideTime > 0 || dashTime > 0; public float Tall => down > 0 ? .7f : Low ? 1 : crouch ? 1.3f : 1.95f; public float EyeUp => crouch || Low ? 1.05f : Sim.LaunchY;
     }
 
@@ -133,10 +133,11 @@ namespace SnowFight
             time += dt; Walls();
             foreach (var b in bodies)
             {
+                if (b.queue != null) b.pace = Mathf.Min(24, b.pace + 1.1f);       // a friend's phone gets sixty steps a second, with a little saved up for catching up
                 if (!b.alive) { if (b.queue != null) while (b.queue.Count > 0) { var q = b.queue.Dequeue(); b.seq = q.seq; b.prev = q.cmd; } if (time >= b.respawnAt) Spawn(b); }
                 else if (b.queue == null) Move(b, dt);
                 else if (b.queue.Count == 0) { if (++b.starve > 12) { b.cmd = new Cmd { yaw = b.yaw, aimAt = b.cmd.aimAt }; Move(b, dt); } }
-                else { b.starve = 0; for (int k = b.queue.Count > 5 ? 3 : b.queue.Count > 2 ? 2 : 1; k > 0 && b.alive && b.queue.Count > 0; k--) { var q = b.queue.Dequeue(); b.cmd = q.cmd; b.seq = q.seq; Move(b, dt); } }
+                else { b.starve = 0; for (int k = b.queue.Count > 5 ? 3 : b.queue.Count > 2 ? 2 : 1; k > 0 && b.alive && b.queue.Count > 0 && b.pace >= 1; k--) { b.pace--; var q = b.queue.Dequeue(); b.cmd = q.cmd; b.seq = q.seq; Move(b, dt); } }
                 if (b.alive) Health(b, dt);
             }
             for (int i = balls.Count - 1; i >= 0; i--) if (Fly(balls[i], dt)) balls.RemoveAt(i);
